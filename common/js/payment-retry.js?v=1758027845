@@ -1,0 +1,285 @@
+var paymentRetry = {};
+
+paymentRetry.paymentUrl = helper.getBaseUrl() + '/ajax/checkout/pagamento.php';
+paymentRetry.orderUrl = helper.getBaseUrl() + '/ajax/checkout/pedido.php';
+paymentRetry.redirectUrl = helper.getBaseUrl() + '/pedido/resumo';
+paymentRetry.orderSelector = '[data-order]';
+paymentRetry.containerSelector = '.payment-retry';
+paymentRetry.alertContainerSelector = '[data-alert-container]';
+paymentRetry.modalButtonSelector = '[data-button-payment-retry]';
+paymentRetry.modalClass = 'modal-payment-retry';
+paymentRetry.modalSelector = '.' + paymentRetry.modalClass;
+paymentRetry.infoSelector = '[data-payment-retry-info]';
+paymentRetry.paymentFormContent = '[data-payment-retry-form-content]';
+paymentRetry.changeCreditCardTokenCsrf = '[data-change-credit-card-csrf-token]';
+paymentRetry.submitSelector = '[data-payment-retry-submit]';
+paymentRetry.recaptchaCheckbox = '[data-recaptcha-checkbox]';
+paymentRetry.recaptchaCheckboxValidationError = '[data-recaptcha-checkbox-validation-error]';
+paymentRetry.actionSelector = paymentRetry.infoSelector + ' [data-submit-action]';
+paymentRetry.externalValidationSelector = paymentRetry.infoSelector + ' [data-external-validation]';
+paymentRetry.idMercadoPago = 16;
+paymentRetry.recaptchaIsValid = false;
+
+paymentRetry.actualPayment = null;
+
+paymentRetry.initialize = function() {
+	paymentRetry.buttonEvent();
+	paymentRetry.modalEvent();
+	paymentRetry.submitEvent();
+}
+
+paymentRetry.buttonEvent = function() {
+	$(document).on('click', paymentRetry.modalButtonSelector, function() {
+		paymentRetry.loadPayment();
+	});
+}
+
+paymentRetry.modalEvent = function() {
+	$(document).on('hidden.bs.modal', paymentRetry.modalSelector, function(e) {
+		$(this).remove();
+	});
+}
+
+paymentRetry.submitEvent = function() {
+	$(document).on('click', paymentRetry.submitSelector, function() {
+		paymentRetry.preSubmitActions();
+	});
+}
+
+paymentRetry.getOrderId = function() {
+	return parseInt($(paymentRetry.orderSelector).val());
+}
+
+paymentRetry.showMessage = function(message) {
+	var finalMessage;
+
+	if ($(paymentRetry.alertContainerSelector).length == 0) {
+		return;
+	}
+
+	try {
+		// Se não for UTF-8, vai lançar um exceção
+		finalMessage = decodeURIComponent(escape(message));
+	} catch(e) {
+		finalMessage = message;
+	}
+	
+	var tpl = '<div class="alert alert-warning alert-dismissible fade show" role="alert">';
+	tpl += '<button type="button" class="close" data-dismiss="alert" aria-label="Close">';
+	tpl += '<span aria-hidden="true">&times;</span>';
+	tpl += '</button>';
+	tpl += finalMessage;
+	tpl += '</div>';
+
+	$(paymentRetry.alertContainerSelector).html(tpl);
+}
+
+paymentRetry.hideMessage = function() {
+	$(paymentRetry.alertContainerSelector).html('');
+}
+
+paymentRetry.showModal = function(title, content) {
+	var template = '<div class="modal-content">';
+	template += '<div class="modal-header pb-0">';
+	template += '<h4 class="modal-title">' + title + '</h4>';
+	template += '<button type="button" class="close" data-dismiss="modal">';
+	template += '<span aria-hidden="true">&times;</span>';
+	template += '<span class="sr-only">Close</span>';
+	template += '</button>';
+	template += '</div>';
+	template += '<div class="modal-body">' + content + '</div>';
+
+	var randomName = 'modal' + $.now();
+	var modalContent = '<div class="modal-dialog modal-lg">' + template + '</div>';
+	var modal = '<div id="' + randomName + '" class="modal ' + paymentRetry.modalClass + ' fade checkout">' + modalContent + '</div>';
+
+	$("body").append(modal);
+	$('#' + randomName).modal('show');
+}
+
+paymentRetry.loadPayment = function() {
+	var data = { 
+		act: 'valorespedido',
+		pedido: paymentRetry.getOrderId()
+	};
+
+	loading.show();
+	ajax.enqueue(ajax.POST, paymentRetry.paymentUrl, data, 'paymentRetry.definePayment');
+}
+
+paymentRetry.definePayment = function(response) {
+	loading.hide();
+	paymentRetry.actualPayment = response.data.data;
+	paymentRetry.loadModal();
+}
+
+paymentRetry.loadModal = function() {
+	var tplData = {
+		'order': paymentRetry.actualPayment.idPedido,
+		'creditCardPaymentCsrfToken' : paymentRetry.actualPayment.pagamentoCartaoCreditoCsrfToken,
+		'recaptchaCheckbox' : paymentRetry.actualPayment.recaptchaCheckbox
+	};
+
+	var tpl = template.getTemplate('cliente/modalretentativapagamento', tplData);
+	paymentRetry.showModal('Retentativa de pagamento', tpl);
+
+	$(paymentRetry.infoSelector).validate({
+		ignore: 'input:hidden:not([name])',
+	});
+
+	paymentRetry.hideMessage();
+	paymentRetry.loadInfo();
+}
+
+paymentRetry.loadInfo = function() {
+	if (paymentRetry.actualPayment == null) {
+		paymentRetry.showMessage('Houve um problema ao carregar as informações do pedido');
+		return;
+	}
+
+	var tplData = {
+		'payment': paymentRetry.actualPayment,
+		'order' : paymentRetry.actualPayment
+	};
+
+	var tpl = template.getTemplate(paymentRetry.actualPayment.template, tplData);
+	$(paymentRetry.paymentFormContent).html(tpl);
+}
+
+paymentRetry.preSubmitActions = function() {
+	var externalValidation = $(paymentRetry.externalValidationSelector);
+
+	if (externalValidation.length > 0) {
+		var functionName = externalValidation.val();
+
+		if (functionName.length > 0) {
+			if (!$(paymentRetry.infoSelector).valid()) {
+				paymentRetry.showMessage('Preencha corretamente o formulário abaixo');
+				return;
+			}
+
+			ajaxutils.executeFunctionByName(functionName, window, 'paymentRetry.validateCheckboxRecaptcha');
+			return;
+		}
+	}
+
+	if (!$(paymentRetry.infoSelector).valid()) {
+		paymentRetry.showMessage('Preencha corretamente o formulário abaixo');
+		return;
+	}
+
+	paymentRetry.validateCheckboxRecaptcha();
+}
+
+paymentRetry.validateCheckboxRecaptcha = function() {
+	if ($(paymentRetry.recaptchaCheckbox).length > 0 && paymentRetry.recaptchaIsValid != true) {
+		var token = grecaptcha.getResponse();
+
+		if (!token) {
+			$(paymentRetry.recaptchaCheckboxValidationError).text('Por favor, valide o recaptcha antes de continuar.');
+			return;
+		}
+
+		var data = { 
+			act: 'validarRecaptcha',
+			token: token
+		};
+
+		loading.show(paymentRetry.containerSelector);
+		ajax.enqueue(ajax.POST, paymentRetry.paymentUrl, data, 'paymentRetry.isCheckboxRecaptchaValid');
+	} else {
+		loading.show(paymentRetry.containerSelector);
+		paymentRetry.submitPayment();
+	}
+}
+
+paymentRetry.isCheckboxRecaptchaValid = function(response) {
+	if (!response.data || !response.data.data) {
+		$(paymentRetry.recaptchaCheckboxValidationError).text('Validação do recaptcha incorreta, tente novamente mais tarde.');
+		return;
+	}
+
+	paymentRetry.recaptchaIsValid = true;
+	paymentRetry.submitPayment();
+}
+
+paymentRetry.submitPayment = function() {
+	var data = helper.getFormData($(paymentRetry.infoSelector));
+	data.pedido = paymentRetry.getOrderId();
+	if (!$(paymentRetry.actionSelector).val()) {
+		if (data.imetodopagamento == paymentRetry.idMercadoPago) {
+			data.act = 'createTransaction';
+			paymentRetry.hideMessage();
+			loading.show(paymentRetry.containerSelector);
+			ajax.enqueue(ajax.POST, paymentRetry.paymentUrl, data, 'paymentRetry.postSubmitActions');
+		}
+		return;
+	}
+
+	paymentRetry.hideMessage();
+
+	data.act = $(paymentRetry.actionSelector).val();
+
+	loading.show(paymentRetry.containerSelector);
+	ajax.enqueue(ajax.POST, paymentRetry.paymentUrl, data, 'paymentRetry.postSubmitActions');
+}
+
+paymentRetry.postSubmitActions = function(response) {
+	loading.hide();
+	if (typeof response === 'undefined') {
+		location.reload();
+		return;
+	}
+
+	if (response.error) {
+		paymentRetry.showMessage(response.message);
+		paymentRetry.generateNewCsrfToken();
+		return;
+	}
+
+	if (typeof response.data === 'undefined'
+		|| typeof response.data.data === 'undefined'
+		|| response.data.data === true
+	) {
+		location.reload();
+		return;
+	}
+
+	if (response.data.data.redirect) {
+		var url = response.data.data.url || paymentRetry.redirectUrl + '?id=' + paymentRetry.getOrderId();
+		window.location = url;
+	} else if (response.data.data.externalPayment) {
+		$(paymentRetry.submitSelector).closest('.modal').modal('toggle');
+
+		var tplData = response.data.data;
+		var tpl = template.getTemplate('pagamento/pagamentoexterno', tplData);
+		ajaxutils.showModal('Continuar para o pagamento', tpl);
+	}
+
+	location.reload();
+	paymentRetry.generateNewCsrfToken();
+}
+
+paymentRetry.generateNewCsrfToken = function() {
+	var data = { 
+		act: 'criarNovosTokensProtecaoCsrf',
+		tipos: ['appcc']
+	};
+
+	loading.show(paymentRetry.containerSelector);
+	ajax.enqueue(ajax.POST, paymentRetry.paymentUrl, data, 'paymentRetry.setNewGeneratedTokenCsrf');
+}
+
+paymentRetry.setNewGeneratedTokenCsrf = function(response) {
+	if (!response.data || !response.data.data) {
+		return;
+	}
+
+	$(paymentRetry.changeCreditCardTokenCsrf).val(response.data.data.csrfTokens.appcc)
+
+	loading.hide();
+}
+
+$(function() {
+	paymentRetry.initialize();
+})

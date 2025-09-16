@@ -1,0 +1,214 @@
+var steps = [];
+
+steps.running = false;
+
+steps.container = '[data-steps-container]';
+steps.stepProgress = '[data-step-progress]';
+steps.stepProgressSelector = 'data-step-progress';
+
+steps.step = '[data-step]';
+steps.stepSelector = 'data-step';
+steps.nextStep = '[data-next-step]';
+steps.previousStep = '[data-previous-step]';
+steps.formSubmitButton = '[data-step-submit]';
+steps.progress = '[data-steps-progress]';
+steps.progressTitle = '[data-step-progress-title]';
+
+steps.beforeNextStepValidationSelector = 'data-before-next-step';
+steps.beforePreviousStepValidationSelector = 'data-before-previous-step';
+steps.beforeStepSubmitValidationSelector = 'data-before-submit-step';
+
+steps.callback = function(functionName, context) {
+	var args = Array.prototype.slice.call(arguments, 2);
+	var namespaces = functionName.split(".");
+	var func = namespaces.pop();
+
+	for (var i = 0; i < namespaces.length; i++) {
+		context = context[namespaces[i]];
+	}
+
+	if (typeof context[func] != 'function') {
+		console.log('Invalid callback function "' + functionName + '"');
+		return;
+	}
+
+	return context[func].apply(context, args);
+}
+
+steps.validateBeforeNextStep = function($step) {
+	var validation = $step.attr(steps.beforeNextStepValidationSelector);
+	var currentStep = parseInt($step.attr(steps.stepSelector));
+
+	if (!validation) {
+		return true;
+	}
+
+	return steps.callback(validation, window, currentStep);
+}
+
+steps.validateBeforeSubmit = function($step) {
+	var validation = $step.attr(steps.beforeStepSubmitValidationSelector);
+	var currentStep = parseInt($step.attr(steps.stepSelector));
+
+	if (!validation) {
+		return true;
+	}
+
+	return steps.callback(validation, window, currentStep);
+}
+
+steps.validateBeforePreviousStep = function($step) {
+	var validation = $step.attr(steps.beforePreviousStepValidationSelector);
+	var currentStep =  parseInt($step.attr(steps.stepSelector));
+
+	if (!validation) {
+		return true;
+	}
+
+	return steps.callback(validation, window, currentStep);
+}
+
+steps.updateStepProgress = function($actualStep) {
+	var step = $actualStep.attr(steps.stepSelector);
+	var $actualStepProgression = $('[data-step-progress=' + step + ']');
+
+	if ($actualStep.hasClass('d-none')) {
+		$actualStepProgression.fadeOut(150, function() {
+			$actualStepProgression.removeClass('checked').css('display', '');
+		});
+		return true;
+	}
+
+	$actualStepProgression.addClass('checked').hide().fadeIn(150);
+}
+
+steps.updateStepProgressTitles = function($actualStep) {
+	var step = $actualStep.attr(steps.stepSelector);
+
+	var $stepProgressionTitles = $(steps.progressTitle);
+	if (!$stepProgressionTitles.length) {
+		return false;
+	}
+
+	var $stepProgressionTitle = $('[data-step-progress-title=' + step + ']');
+
+	$stepProgressionTitles.each(function() {
+		$(this).addClass('d-none');
+	});
+
+	/* if ($actualStep.hasClass('d-none')) {
+		$stepProgressionTitle.fadeOut(150, function() {
+			$stepProgressionTitle.removeClass('d-none');
+		});
+		return true;
+	} */
+
+	$stepProgressionTitle.removeClass('d-none').hide().fadeIn(150);
+}
+
+steps.showStep = function($actualStep, $nextStep) {
+	steps.running = true;
+	$('body, html').animate({scrollTop: $(steps.progress).position().top + 100}, 300);
+	$actualStep.animate({
+	}, 600, function() {
+		$actualStep.addClass('d-none');
+		$nextStep.removeClass('d-none').css('display', 'none').fadeIn();
+		steps.running = false;
+	});
+}
+
+steps.nextStepEvent = function() {
+	var nextStep = function(e) {
+		e.preventDefault();
+
+		if (steps.running) {
+			return false;
+		}
+
+		var $actualStep = $(e.target).closest(steps.step);
+		if (!$actualStep) {
+			return false;
+		}
+
+		var actualStepId = parseInt($actualStep.attr(steps.stepSelector));
+		var nextStepSelector = '[data-step=' + (actualStepId + 1) + ']';
+		var existsNextStep = $(nextStepSelector).length > 0 ? true : false;
+
+		if (!existsNextStep || !steps.validateBeforeNextStep($actualStep)) {
+			return false;
+		}
+
+		var $nextStep = $(steps.container + ' ' + nextStepSelector);
+
+		steps.showStep($actualStep, $nextStep);
+		steps.updateStepProgress($nextStep);
+		steps.updateStepProgressTitles($nextStep);
+	}
+
+	$(steps.nextStep).on('click', nextStep);
+}
+
+steps.previousStepEvent = function() {
+	var previousStep = function(e) {
+		e.preventDefault();
+
+		if (steps.running) {
+			return false;
+		}
+
+		var $actualStep = $(e.target).closest(steps.step);
+		if (!$actualStep) {
+			return false;
+		}
+
+		var actualStepId = parseInt($actualStep.attr(steps.stepSelector));
+		var previousStepSelector = '[data-step=' + (actualStepId - 1) + ']';
+		var existsPreviousStep = $(previousStepSelector).length > 0 ? true : false;
+
+		if (!existsPreviousStep || !steps.validateBeforePreviousStep($actualStep)) {
+			return false;
+		}
+
+		var $previousStep = $(steps.container + ' ' + previousStepSelector);
+
+		steps.showStep($actualStep, $previousStep);
+		steps.updateStepProgress($actualStep);
+		steps.updateStepProgressTitles($previousStep);
+	}
+
+	$(steps.previousStep).on('click', previousStep);
+}
+
+steps.submitEvent = function() {
+	var preSubmit = function(e) {
+		e.preventDefault();
+
+		if (steps.running) {
+			return false;
+		}
+
+		var $actualStep = $(e.target).closest(steps.step);
+		if (!$actualStep) {
+			return false;
+		}
+
+		if (!steps.validateBeforeSubmit($actualStep)) {
+			return false;
+		}
+
+		var $form = $(e.target).closest('form');
+		if (!$form) {
+			return false;
+		}
+
+		$form[0].submit();
+	}
+
+	$(document).on('click', steps.formSubmitButton, preSubmit);
+}
+
+$(function(){
+	steps.submitEvent();
+	steps.nextStepEvent();
+	steps.previousStepEvent();
+});

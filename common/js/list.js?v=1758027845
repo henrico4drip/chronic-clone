@@ -1,0 +1,490 @@
+var list = [];
+
+list.form = '[data-list-form]';
+
+list.listModalityItem = '[data-list-modality]';
+list.listModalityInput = 'input[name="ialistamodalidade"]';
+list.listModalitySelectButton = '[data-list-modality-button]';
+
+list.submitRedirectButton = '[data-submit-redirect-button]';
+list.submitRedirectInput = '[data-submit-redirect]';
+list.urlInput = '[data-list-url]';
+list.urlButton = '[data-list-copy-url]';
+
+list.searchForm = '[data-search-form]';
+list.searchButtonForm = '[data-search-button-form]';
+list.searchErrorForm = '[data-search-error]';
+
+ // erros do form com steps
+list.showFormErrors = function() {
+	var $form = $(list.form);
+	var validatorInst = $form.data('validator');
+	var errorMessage = '';
+	var mandatoryFieldToken = 'Campo';
+	var existsInvalidFields = false;
+	var existsNotFilledMandatoryFields = false;
+
+	$.each(validatorInst.errorMap, function (index, value) {
+		if (value.indexOf(mandatoryFieldToken) >= 0 && !existsNotFilledMandatoryFields) {
+			errorMessage += '<span class="error-field-list">Há campos obrigatórios não preenchidos</span>';
+			existsNotFilledMandatoryFields = true;
+			return true;
+		} else if (!existsInvalidFields) {
+			errorMessage += '<span class="error-field-list">Há campos inválidos</span>';
+			existsInvalidFields = true;
+			return true;
+		}
+
+		return false;
+	});
+
+	ajaxutils.showAlertModal('', errorMessage, 'Resolva os problemas abaixo antes de prosseguir');
+}
+
+// steps navigation
+list.validate = function(step) {
+	switch (step) {
+		case 1:
+			list.removeValidator();
+			list.createStepOneValidator();
+
+			if (!list.isStepValid()) {
+				return false;
+			}
+		
+			list.removeValidator();
+			list.createStepTwoValidator();
+			break;
+		case 2:
+			list.removeValidator();
+			list.createStepTwoValidator();
+
+			if (!list.isStepValid()) {
+				return false;
+			}
+		
+			list.removeValidator();
+			break;
+		case 4:
+			var $inputs = $(list.listModalityInput);
+			var selectedListModality = false;
+		
+			$inputs.each(function() {
+				var $input = $(this);
+		
+				if (!$input.prop('checked')) {
+					return true;
+				}
+		
+				selectedListModality = true;
+			});
+		
+			if (!selectedListModality) {
+				ajaxutils.showAlertModal(
+					'',
+					'<span class="error-field-list">Selecione uma modalidade</span>',
+					'Resolva os problemas abaixo antes de prosseguir'
+				);
+				return false;
+			}
+
+			break;
+	}
+
+	return true;
+}
+
+// Inicializa validate
+list.initializeValidate = function() {
+	var $form = $(list.form);
+
+	validator.active = $form.validate({
+		invalidHandler: function(event, validator) {
+			list.showFormErrors();
+		}, // code to correct compatibility bug issue between validate and summernote
+		ignore: ':hidden:not(.summernote__editor),.note-editable.card-block,.summernote__editor'
+	});
+}
+
+// Executa a validação do passo
+list.isStepValid = function() {
+	var $form = $(list.form);
+
+	if (!$form.valid()) {
+		return false;
+	}
+
+	return true;
+}
+
+// Criação e remoção dos validadores de cada passo
+list.createStepOneValidator = function() {
+	// List fields
+	var $name = $('[name=inomelista], [name=anomelista]');
+	var $expirationDate = $('[name=idatavalidade], [name=adatavalidade]');
+
+	// List type fields
+	var $numericFields = $('[data-numeric-field]');
+	var $shortTextFields = $('[data-short-text-field]');
+	var $longTextFields = $('[data-long-text-field]');
+	var $dateFields = $('[data-date-field]');
+	var $dateTimeFields = $('[data-date-hour-field]');
+
+	if ($name.length == 0) {
+		return;
+	}
+
+	$name.rules('add', {
+		required: true,
+		maxlength: 100,
+		messages: {
+			required: 'Preencha o nome da lista'
+		}
+	});
+
+	$expirationDate.rules('add', {
+		required: true,
+		date: true,
+		messages: {
+			required: 'Campo de data obrigatório',
+			date: 'Data inválida',
+		}
+	});
+
+	$numericFields.each(function() {
+		var $numericField = $(this);
+		var requiredField = false;
+		var maxLenght = $numericField.attr('maxlength');
+
+		if (typeof $numericField.data('required') !== 'undefined') {
+			requiredField = true
+		}
+
+		$numericField.rules('add', {
+			required: requiredField,
+			maxlength: maxLenght,
+			messages: {
+				required: 'Campo numérico obrigatório',
+				maxlength: 'Permitido números com apenas ' + maxLenght + ' caracteres'
+			}
+		});
+	});
+
+	$shortTextFields.each(function() {
+		var $shortTextField = $(this);
+		var requiredField = false;
+		var maxLenght = $shortTextField.attr('maxlength');
+
+		if (typeof $shortTextField.data('required') !== 'undefined') {
+			requiredField = true;
+		}
+
+		$shortTextField.rules('add', {
+			required: requiredField,
+			maxlength: maxLenght,
+			messages: {
+				required: 'Campo de texto obrigatório',
+			}
+		});
+	});
+
+	$longTextFields.each(function() {
+		var $longTextField = $(this);
+		var requiredField = false;
+
+		if (typeof $longTextField.data('required') !== 'undefined') {
+			requiredField = true;
+		}
+
+		$longTextField.rules('add', {
+			required: requiredField,
+			messages: {
+				required: 'Campo de texto obrigatório',
+			}
+		});
+	});
+
+	$dateFields.each(function() {
+		var $dateField = $(this);
+		var requiredField = false;
+
+		if (typeof $dateField.data('required') !== 'undefined') {
+			requiredField = true;
+		}
+
+		$dateField.rules('add', {
+			required: requiredField,
+			date: true,
+			messages: {
+				required: 'Campo de data obrigatório',
+				date: 'Data inválida',
+			}
+		});
+	});
+
+	$dateTimeFields.each(function() {
+		var $dateTimeField = $(this);
+		var requiredField = false;
+
+		if (typeof $dateTimeField.data('required') !== 'undefined') {
+			requiredField = true;
+		}
+
+		$dateTimeField.rules('add', {
+			required: requiredField,
+			dateTime: true,
+			messages: {
+				required: 'Campo de data e hora obrigatório',
+				dateTime: 'Data ou hora inválidos'
+			}
+		});
+	});
+}
+
+list.createStepTwoValidator = function() {
+	// Delivery address
+	var $title = $('[name=ititulo], [name=atitulo]');
+	var $zipCode = $('[name=icep], [name=acep]');
+	var $address = $('[name=ilogradouro], [name=ilogradouro]');
+	var $number = $('[name=inumero], [name=anumero]');
+	var $district = $('[name=ibairro], [name=abairro]');
+	var $city = $('[name=icidade], [name=acidade]');
+	var $state = $('[name=iestado], [name=aestado]');
+
+	$title.rules('add', {
+		required: true,
+		messages: {
+			required: 'Campo obrigatório'
+		}
+	});
+
+	$zipCode.rules('add', {
+		required: true,
+		regx: /[0-9]{5}[-]?[0-9]{3}/,
+		messages: {
+			required: 'Digite o CEP',
+			regx: 'CEP inválido'
+		}
+	});
+
+	$address.rules('add', {
+		required: true,
+		messages: {
+			required: 'Campo obrigatório',
+		}
+	});
+
+	$number.rules('add', {
+		required: true,
+		messages: {
+			required: 'Campo obrigatório',
+		}
+	});
+
+	$district.rules('add', {
+		required: true,
+		minlength: {
+			param: 4,
+		},
+		messages: {
+			required: 'Campo obrigatório',
+			minlength: 'Campo obrigatório'
+		}
+	});
+
+	$city.rules('add', {
+		required: true,
+		messages: {
+			required: 'Campo obrigatório',
+		}
+	});
+
+	$state.rules('add', {
+		required: true,
+		messages: {
+			required: 'Campo obrigatório',
+		}
+	});
+}
+
+list.removeValidator = function() {
+	// List fields
+	var $name = $('[name=inomelista], [name=anomelista]');
+	var $expirationDate = $('[name=idatavalidade], [name=adatavalidade]');
+
+	// List type fields
+	var $numericFields = $('[data-numeric-field]');
+	var $shortTextFields = $('[data-short-text-field]');
+	var $longTextFields = $('[data-long-text-field]');
+	var $dateFields = $('[data-date-field]');
+	var $dateTimeFields = $('[data-date-hour-field]');
+
+	// Delivery address
+	var $title = $('[name=ititulo], [name=atitulo]');
+	var $zipCode = $('[name=icep], [name=acep]');
+	var $address = $('[name=ilogradouro], [name=ilogradouro]');
+	var $number = $('[name=inumero], [name=anumero]');
+	var $district = $('[name=ibairro], [name=abairro]');
+	var $city = $('[name=icidade], [name=acidade]');
+	var $state = $('[name=iestado], [name=aestado]');
+
+	$name.rules('remove');
+	$expirationDate.rules('remove');
+
+	$numericFields.each(function() {
+		var $numericField = $(this);
+		$numericField.rules('remove');
+	});
+
+	$shortTextFields.each(function() {
+		var $shortTextField = $(this);
+		$shortTextField.rules('remove');
+	});
+
+	$longTextFields.each(function() {
+		var $longTextField = $(this);
+		$longTextField.rules('remove');
+	});
+
+	$dateFields.each(function() {
+		var $dateField = $(this);
+		$dateField.rules('remove');
+	});
+
+	$dateTimeFields.each(function() {
+		var $dateTimeField = $(this);
+		$dateTimeField.rules('remove');
+	});
+	
+	$title.rules('remove');
+	$zipCode.rules('remove');
+	$address.rules('remove');
+	$number.rules('remove');
+	$district.rules('remove');
+	$city.rules('remove');
+	$state.rules('remove');
+}
+
+list.formEvents = function() {
+	$(document).on('click', list.listModalitySelectButton, list.selectListModality);
+	$(document).on('click', list.submitRedirectButton, list.setRedirect)
+}
+
+list.selectListModality = function(e) {
+	e.preventDefault();
+
+	var $button = $(this);
+	var $listModalityItem = $button.closest(list.listModalityItem);
+	var $input = $listModalityItem.find(list.listModalityInput);
+
+	if ($input.prop('checked')) {
+		return false;
+	}
+	$input.prop('checked', true);
+
+	$(list.listModalitySelectButton).each(function() {
+		$(this).removeClass('btn-highlight');
+		$(this).html('');
+
+		$(this).addClass('btn-primary');
+		$(this).html('SELECIONAR');
+	});
+
+	$button.removeClass('btn-primary')
+	$button.html('');
+
+	$button.addClass('btn-highlight');
+	$button.html('<i class="fa fa-check"></i>SELECIONADO');
+}
+
+list.findSelectedListModality = function() {
+	var $inputs = $(list.listModalityInput);
+
+	$inputs.each(function() {
+		var $input = $(this);
+		var $listModalityItem = $input.closest(list.listModalityItem);
+		var $button = $listModalityItem.find(list.listModalitySelectButton);
+
+		if (!$input.prop('checked')) {
+			return true;
+		}
+
+		$button.removeClass('btn-primary')
+		$button.html('');
+
+		$button.addClass('btn-highlight');
+		$button.html('<i class="fa fa-check"></i>SELECIONADO');
+	});
+}
+
+list.disableListModalities = function() {
+	var $inputs = $(list.listModalityInput);
+
+	$inputs.each(function() {
+		var $input = $(this);
+		var $listModalityItem = $input.closest(list.listModalityItem);
+		var $button = $listModalityItem.find(list.listModalitySelectButton);
+
+		if ($input.attr('readonly') === undefined) {
+			return true;
+		}
+
+		$(document).off('click', list.listModalitySelectButton);
+		$button.removeClass('btn-primary');
+		$button.removeClass('btn-highlight');
+		$button.addClass('btn-secondary');
+	});
+}
+
+list.setRedirect = function(e) {
+	$(list.submitRedirectInput).val(true);
+}
+
+//statistics
+list.statisticEvents = function() {
+	$(document).on('click', list.urlButton, list.copyUrlToClipboard);
+}
+
+list.copyUrlToClipboard = function(e) {
+	if (!$(list.urlInput).val()) {
+		return false;
+	}
+
+	$(list.urlInput).select(); 
+	document.execCommand('copy');
+}
+
+list.validateSearchForm = function() {
+	$(list.searchButtonForm).on('click', function() {
+		var inputs = $(list.searchForm).find(".form-row input");
+		var inputsNotEmpty = false;
+
+		inputs.each(function() {
+			if($(this).val() != "") {
+				inputsNotEmpty = true;
+			}
+		});
+
+		if (!inputsNotEmpty) {
+			$(list.searchErrorForm).html("É obrigatório preencher pelo menos um campo da busca.");
+			return;
+		}
+
+		if (grecaptcha.getResponse() == "") {
+			$(list.searchErrorForm).html("Por favor, confirme o captcha do site. (Não sou um robô).");
+			return;
+		}
+
+		$(list.searchForm).submit();
+	});
+}
+
+$(function(){
+	list.initializeValidate();
+	list.createStepOneValidator();
+	list.formEvents();
+	list.findSelectedListModality();
+	list.disableListModalities();
+	list.statisticEvents();
+	list.validateSearchForm();
+});

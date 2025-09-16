@@ -1,0 +1,923 @@
+var validator = {};
+
+var ajaxCustomer = helper.getBaseUrl() + '/ajax/checkout/cliente.php';
+validator.customerErrorMsg;
+validator.active = null;
+
+// Metodo para adicionar validações por regex
+$.validator.addMethod("regx", function(value, element, regexpr) {
+	return regexpr.test(value);
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação de CPF
+$.validator.addMethod("cpf", function(value, element, execute) {
+	return validator.isCpfValid(value);
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação de CNPJ
+$.validator.addMethod("cnpj", function(value, element, execute) {
+	return validator.isCnpjValid(value);
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação de CEP
+$.validator.addMethod("zipcode", function(value, element, execute) {
+	return validator.isZipcodeValid(value);
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação da data de expiração
+$.validator.addMethod("expDate", function(value, element, params) {
+	var month = $('select[name="' + params[0] + '"]').val();
+	var year = $('select[name="' + params[1] + '"]').val();
+
+	return validator.isExpDateValid(month, year);
+}, "Verifique o valor digitado.");
+
+// Método de validação externa, especifica do domínio que está requisitando
+$.validator.addMethod("external", function(value, element, params) {
+	return validator.checkExternalValidation(value, params);
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação de data de nascimento
+$.validator.addMethod("birth", function(value, element, execute) {
+	return validator.isBirthDateValid(value);
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação de data
+$.validator.addMethod("date", function(value, element, execute) {
+	if (typeof $(element).data('required') !== 'undefined') {
+		return validator.isDateValid(value);
+	} else {
+		return this.optional(element) || validator.isDateValid(value);
+	}
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação de data e hora
+$.validator.addMethod("dateTime", function(value, element, execute) {
+	if (typeof $(element).data('required') !== 'undefined') {
+		return validator.isDateTimeValid(value);
+	} else {
+		return this.optional(element) || validator.isDateTimeValid(value);
+	}
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação de nome em cartão
+$.validator.addMethod("holderName", function(value, element, execute) {
+	return validator.isHolderName(value);
+}, "Verifique o valor digitado.");
+
+// Metodo para adicionar validação de pelo menos duas palavras
+$.validator.addMethod("minWords", function(value, element, wordQuantity) {
+	return validator.hasWordQuantity(value, wordQuantity);
+}, "Verifique o valor digitado.");
+
+// Metodo para validar se o CPF já está cadastrado
+$.validator.addMethod("cpfExist", function(value, element) {
+	var cpf = value
+	var verifica = true;
+
+	if (cpf == customerLoadedData.customer.cpf) {
+		return true;
+	}
+
+	$.ajax({
+		url: ajaxCustomer,
+		async: false,
+		type: "POST",
+		data: {act: "verificarcpf", cpf : cpf},
+		success: function(data) {
+			if (data.data) {
+				verifica = false;
+			}
+		}
+	});
+
+	if (!verifica) {
+		return false;
+	}
+
+	return true;
+}, "CPF já cadastrado!");
+
+// Metodo para validar se o CNPJ já está cadastrado
+$.validator.addMethod("cnpjExist", function(value, element) {
+	var cnpj = value
+	var verifica = true;
+
+	if (cnpj == customerLoadedData.customer.cnpj) {
+		return true;
+	}
+
+	$.ajax({
+		url: ajaxCustomer,
+		async: false,
+		type: "POST",
+		data: {act: "verificarcnpj", cnpj : cnpj},
+		success: function(data) {
+			if (data.data) {
+				verifica = false;
+			}
+		}
+	});
+
+	if (!verifica) {
+		return false;
+	}
+
+	return true;
+}, "CNPJ já cadastrado!");
+
+// Configurações padrões do jquery.validate
+validator.defaults = function() {
+	jQuery.validator.setDefaults({
+		debug: true,
+		success: "valid"
+	});
+}
+
+validator.checkExternalValidation = function(value, callback) {
+	var funcGlobal = callback['global'];
+	var funcName = callback['functionName'];
+
+	if (helper.isEmpty(window[funcGlobal])) {
+		console.error('A váriável: \'' + funcGlobal + '\' não existe');
+		return false;
+	} else if (!helper.functionExists(window[funcGlobal][funcName])) {
+		console.error('A função: \'' + funcGlobal + '.' + funcName + '\' não existe');
+		return false;
+	}
+	return window[funcGlobal][funcName]();
+}
+
+// Validações do email do cliente
+validator.emailValidator = function() {
+	var selector = ".validating-email";
+	var selectorInput = ".validating-email input";
+	var selectorSubmit = ".validating-email button";
+	var form = $(selector);
+
+	$(selectorSubmit).prop("disabled", true);
+
+	form.validate({
+		rules: {
+			email: {
+				required: true,
+				regx: /^(([^<>()\[\]\\.,;:\s@"]+(\.[^<>()\[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/,
+			}
+		},
+		messages: {
+			email: {
+				required: "Digite seu e-mail para finalizar a compra",
+				regx: "Seu email deve estar no formato nome@dominio.com",
+				email: "Digite seu e-mail para finalizar a compra"
+			}
+		},
+	});
+
+	$(document).on("change keyup blur input", selectorInput, function(e) {
+		validator.isEmailValid();
+	});
+}
+
+// Validações do dados cadastrais do cliente
+validator.customerValidator = function() {
+	var selector = ".customer-form";
+	var selectorSubmit = ".customer-form button";
+	var selectorInput = ".customer-form input";
+	var companyIeExempt = $(".customer-form input[name='companyIeExempt']");
+	var personActive = "#fisica-tab";
+	var companyActive = "#juridica-tab";
+	var foreignPersonActive = "#estrangeiro-tab";
+	var event = "click";
+	var form = $(selector);
+
+	form.validate({
+		rules: {
+			personName: {
+				required: {
+					depends:function(){
+						return $(personActive).hasClass('active');
+					}
+				},
+				minlength: {
+					param: 2,
+					depends: function (element) {
+						return $(personActive).hasClass('active');
+					}
+				}
+			},
+			personLastname: {
+				required: {
+					depends:function(){
+						return $(personActive).hasClass('active');
+					}
+				},
+				minlength: {
+					param: 2,
+					depends: function (element) {
+						return $(personActive).hasClass('active');
+					}
+				}
+			},
+			personCpf: {
+				required: {
+					depends: function(element){
+						return $(personActive).hasClass('active');
+					}
+				},
+				cpf: {
+					depends: function(element){
+						return $(personActive).hasClass('active');
+					}
+				},
+				cpfExist: {
+					depends: function(element){
+						return $(personActive).hasClass('active');
+					}
+				}
+			},
+			personPhone: {
+				required: {
+					depends: function(element){
+						return $(personActive).hasClass('active');
+					}
+				},
+			},
+			companyName: {
+				required: {
+					depends:function(){
+						return $(companyActive).hasClass('active');
+					}
+				},
+				minlength: {
+					param: 3,
+					depends: function (element) {
+						return $(companyActive).hasClass('active');
+					}
+				}
+			},
+			companyPhone: {
+				required: {
+					depends:function(){
+						return $(companyActive).hasClass('active');
+					}
+				}
+			},
+			companyCnpj: {
+				required: {
+					depends: function(element){
+						return $(companyActive).hasClass('active');
+					}
+				},
+				cnpj: {
+					depends: function(element){
+						return $(companyActive).hasClass('active');
+					}
+				},
+				cnpjExist: {
+					depends: function(element){
+						return $(companyActive).hasClass('active');
+					}
+				},
+			},
+			companyIe: {
+				required: {
+					depends: function(element) {
+						if (!$(companyActive).hasClass('active')) {
+							return false;
+						}
+						if ($(companyIeExempt).is(':checked')) {
+							return false;
+						} else {
+							return true;
+						}
+					}
+				}
+			},
+			foreignPersonName: {
+				required: {
+					depends:function(){
+						return $(foreignPersonActive).hasClass('active');
+					}
+				},
+				minlength: {
+					param: 2,
+					depends: function (element) {
+						return $(foreignPersonActive).hasClass('active');
+					}
+				}
+			},
+			foreignPersonLastname: {
+				required: {
+					depends:function(){
+						return $(foreignPersonActive).hasClass('active');
+					}
+				},
+				minlength: {
+					param: 2,
+					depends: function (element) {
+						return $(foreignPersonActive).hasClass('active');
+					}
+				}
+			},
+			foreignPersonDoc: {
+				required: {
+					depends: function(element){
+						return $(foreignPersonActive).hasClass('active');
+					}
+				}
+			},
+			foreignPersonPhone: {
+				required: {
+					depends:function(){
+						return $(foreignPersonActive).hasClass('active');
+					}
+				}
+			}
+		},
+		messages: {
+			personName: {
+				required: "Digite seu nome",
+				minlength: "Digite seu nome"
+			},
+			personLastname: {
+				required: "Digite seu sobrenome",
+				minlength: "Digite seu sobrenome"
+			},
+			personCpf: {
+				required: "Digite seu CPF",
+				cpf: "Verifique seu CPF",
+				cpfExist: "CPF j&aacute; est&aacute; cadastrado"
+			},
+			personPhone: {
+				required: "Digite seu telefone",
+			},
+			companyName: {
+				required: "Digite o nome da sua empresa",
+				minlength: "Digite o nome da sua empresa"
+			},
+			companyPhone: {
+				required: "Digite o telefone da sua empresa",
+			},
+			companyCnpj: {
+				required: "Digite o CNPJ",
+				cnpj: "Verifique o CNPJ",
+				cnpjExist: "CNPJ j&aacute; est&aacute; cadastrado"
+			},
+			companyIe:  {
+				required: "Digite a Insc. Estadual"
+			},
+			foreignPersonName: {
+				required: "Digite seu nome",
+				minlength: "Nome muito curto"
+			},
+			foreignPersonLastname: {
+				required: "Digite seu sobrenome",
+				minlength: "Sobrenome muito curto"
+			},
+			foreignPersonDoc: {
+				required: "Digite seu documento",
+			},
+			foreignPersonPhone: {
+				required: "Digite seu telefone",
+			}
+		}
+	});
+}
+
+// Validações do códigoPostal
+validator.zipcodeValidator = function() {
+	var selector = ".zipcode-form";
+	var form = $(selector);
+
+	var isInternationalAddress = $('.new-address-form-modal #country').find(':selected').val() !== 'BR';
+	var requiredMessage = isInternationalAddress ? 'Digite o código Postal' : 'Digite seu CEP';
+
+	form.validate({
+		rules: {
+			zipcode: {
+				required: true,
+				zipcode: true
+			},
+		},
+		messages: {
+			zipcode: {
+				required: requiredMessage,
+				zipcode: "Verifique seu CEP"
+			},
+		}
+	});
+}
+
+// Validações do cupom
+validator.couponValidator = function() {
+	var selector = ".coupon-form";
+	var form = $(selector);
+
+	form.validate({
+		rules: {
+			coupon: {
+				required: true,
+				minlength: {
+					param: 3,
+				}
+			},
+		},
+		messages: {
+			coupon: {
+				required: "Verifique seu cupom",
+				minlength: "Verifique seu cupom"
+			},
+		}
+	});
+}
+
+// Validações do checkout
+validator.checkoutValidator = function() {
+	var selector = ".checkout-form";
+	var formInstance = $(selector);
+
+	formInstance.validate({
+		ignore: 'input:hidden:not([name]), select:not([name])',
+		rules: {
+			iendr: {
+				required: true,
+				minlength: {
+					param: 1,
+				}
+			},
+			enderecoEntrega: {
+				required: true,
+				minlength: {
+					param: 1,
+				}
+			},
+			ifrete: {
+				required: true,
+				minlength: {
+					param: 1,
+				}
+			},
+			freteEntrega: {
+				required: true,
+				minlength: {
+					param: 1,
+				}
+			},
+			ipgto: {
+				required: true,
+				minlength: {
+					param: 1,
+				}
+			}
+		},
+		messages: {
+			iendr: {
+				required: "Verifique seu endere&ccedil;o",
+				minlength: "Verifique seu endere&ccedil;o",
+			},
+			enderecoEntrega: {
+				required: "Verifique seu endere&ccedil;o",
+				minlength: "Verifique seu endere&ccedil;o",
+			},
+			ifrete: {
+				required: "Verifique a forma de entrega",
+				minlength: "Verifique forma de entrega",
+			},
+			freteEntrega: {
+				required: "Verifique a forma de entrega",
+				minlength: "Verifique forma de entrega",
+			},
+			ipgto: {
+				required: "Selecione uma forma de pagamento",
+				minlength: "Selecione uma forma de pagamento",
+			}
+		},
+		invalidHandler: function(event, validator) {
+			checkout.showCheckoutErrors();
+		}
+	});
+}
+
+// Validações do endereço
+validator.addressValidator = function() {
+	var selector = ".address-form";
+	var form = $(selector);
+
+	var isInternationalAddress = $('.new-address-form-modal #country').find(':selected').val() !== 'BR';
+	var zipcodeRegx = isInternationalAddress ? /.{1,9}/ : /[0-9]{5}[-]?[0-9]{3}/;
+
+	var zipcodeMessage = isInternationalAddress ? 'Digite o código postal' : 'Digite seu CEP';
+	var regxMessage = isInternationalAddress ? 'Verifique o código postal' : 'Verifique seu CEP';
+
+	form.validate({
+		rules: {
+			zipcode: {
+				required: true,
+				regx: zipcodeRegx,
+			},
+			address: {
+				required: true,
+				minlength: {
+					param: 4,
+				}
+			},
+			number: {
+				required: {
+					depends: function () {
+						return $('#no-number').is(':checked') ? false : true;
+					}
+				}
+			},
+			compl: {
+				required: false,
+				maxlength: {
+					param: 30,
+				}
+			},
+			district: {
+				required: true,
+				minlength: {
+					param: 4,
+				}
+			},
+			city: {
+				required: true
+			},
+			state: {
+				required: true
+			}
+		},
+		messages: {
+			zipcode: {
+				required: zipcodeMessage,
+				regx: regxMessage
+			},
+			address: {
+				required: "Digite seu endereço",
+				minlength: "Digite seu endereço"
+			},
+			number: {
+				required: "Digite seu numero"
+			},
+			compl: {
+				maxlength: "O complemento do endereço ultrapassou o limite de 30 caracteres"
+			},
+			district: {
+				required: "Digite o nome do seu bairro",
+				minlength: "Digite o nome do seu bairro"
+			},
+			city: {
+				required: "Digite o nome da sua cidade",
+			},
+			state: {
+				required: "Selecione seu estado"
+			}
+		}
+	});
+}
+
+// Excuta a validação no formulario de cliente
+validator.isEmailValid = function() {
+	var form = $(".validating-email");
+	var selectorSubmit = ".validating-email button";
+
+	if (form.valid()) {
+		$(selectorSubmit).prop("disabled", false);
+		return;
+	}
+	$(selectorSubmit).prop("disabled", true);
+}
+
+// Excuta a validação no formulario de cliente
+validator.isCustomerValid = function() {
+	var form = $(".customer-form");
+	validator.customerValidator();
+	if (form.valid()) {
+		return true;
+	}
+
+	validator.customerErrorMsg = null;
+	var validatorInst = form.validate();
+	$.each(validatorInst.errorMap, function (index, value) {
+		if (!validator.customerErrorMsg) {
+			validator.customerErrorMsg =  "<span class='error-field-list'>" +value +"</span>";
+			return true;
+		} 
+		validator.customerErrorMsg += "<span class='error-field-list'>" +value +"</span>";
+	});
+
+	return false;
+}
+
+// Excuta a validação do zipcode
+validator.isZipcodeFormValid = function() {
+	var form = $(".zipcode-form, .zipcode-form-pickupservices");
+	if (form.valid()) {
+		return true;
+	}
+	return false;
+}
+
+// Excuta a validação do checkout
+validator.isCheckoutFormValid = function() {
+	var form = $(".checkout-form");
+	validator.checkoutValidator();
+
+	if (form.valid()) {
+		return true;
+	}
+	return false;
+}
+
+// Excuta a validação do endereço
+validator.isAddressValid = function() {
+	var form = $(".address-form");
+	if (form.valid()) {
+		return true;
+	}
+	return false;
+}
+
+// Excuta a validação do cupom
+validator.isCouponFormValid = function() {
+	var form = $(".coupon-form");
+	if (form.valid()) {
+		return true;
+	}
+	return false;
+}
+
+// Valição de CPF
+validator.isCpfValid = function(cpf) {
+	var digit1 = 0;
+	var digit2 = 0;
+	cpf = cpf.replace(/[^0-9]/g, "");
+	var cpfLength = cpf.length;
+	
+	var ignoreList = [
+		'00000000000',
+		'01234567890',
+		'11111111111',
+		'22222222222',
+		'33333333333',
+		'44444444444',
+		'55555555555',
+		'66666666666',
+		'77777777777', 
+		'88888888888',
+		'99999999999'
+	];
+
+	if (cpfLength != 11 || ignoreList.indexOf(cpf) > -1) {
+		return false;
+	}
+	for (var i = 0; i < 9; i++) {
+		digit1 += cpf[i] * (10 - i);
+	}
+
+	var res = digit1 % 11;
+	digit1 = (res > 1) ? (11 - res) : 0;
+
+	for (var i = 0; i < 9; i++) {
+		digit2 += cpf[i] * (11 - i);
+	}
+
+	res = (digit2 + (digit1 * 2)) % 11;
+	digit2 = (res > 1) ? (11 - res) : 0;
+
+	if (cpf.substr(-2) == digit1+""+digit2) {
+		return true;
+	}
+	return false;
+}
+
+// Valição de CNPJ
+validator.isCnpjValid = function(cnpj) {
+	cnpj = cnpj.replace(/[^\d]+/g,"");
+	var cnpjLength = cnpj.length;
+
+	var ignoreList = [
+		'00000000000000',
+		'11111111111111',
+		'22222222222222',
+		'33333333333333',
+		'44444444444444',
+		'55555555555555',
+		'66666666666666',
+		'77777777777777',
+		'88888888888888', 
+		'99999999999999'
+	];
+
+	if (cnpjLength != 14 || ignoreList.indexOf(cnpjLength) > -1) {
+		return false;
+	}
+
+	var size = cnpjLength - 2
+	var numbers = cnpj.substring(0,size);
+	var digits = cnpj.substring(size);
+	var sum = 0;
+	var pos = size - 7;
+	for (var i = size; i >= 1; i--) {
+		sum += numbers.charAt(size - i) * pos--;
+		if (pos < 2){
+			pos = 9;
+		}
+	}
+
+	var result = sum % 11 < 2 ? 0 : 11 - sum % 11;
+	if (result != digits.charAt(0)) {
+		 return false;
+	}
+
+	size = size + 1;
+	numbers = cnpj.substring(0,size);
+	sum = 0;
+	pos = size - 7;
+	for (var i = size; i >= 1; i--) {
+		sum += numbers.charAt(size - i) * pos--;
+		if (pos < 2) {
+			 pos = 9;
+		}
+	}
+	result = sum % 11 < 2 ? 0 : 11 - sum % 11;
+	if (result != digits.charAt(1)) {
+		return false;
+	}
+
+	return true;
+}
+
+// Valição de código postal
+validator.isZipcodeValid = function(zipcode) {
+	if ($('.new-address-form-modal #country').find(':selected').val() !== 'BR') {
+		return true;
+	}
+
+	zipcode = zipcode.replace(/[^\d]+/g,"");
+	var zipcodeLength = zipcode.length;
+
+	var ignoreList = [
+		'00000000',
+		'11111111',
+		'22222222',
+		'33333333',
+		'44444444',
+		'55555555',
+		'66666666',
+		'77777777',
+		'88888888', 
+		'99999999'
+	];
+
+	if (zipcodeLength != 8 || ignoreList.indexOf(zipcodeLength) > -1) {
+		return false;
+	}
+
+	var regex = /^[0-9]{8}$/;
+	if (!regex.test(zipcode)) {
+		return false;
+	}
+
+	return true;
+}
+
+validator.isExpDateValid = function(expMonth, expYear) {
+	var now = new Date();
+	var currentMonth = now.getMonth() + 1;
+	var currentYear = now.getFullYear();
+
+	if (expYear == currentYear && expMonth < currentMonth) {
+		return false;
+	}
+
+	return true;
+}
+
+// Validação apenas de uma data
+validator.isDateValid = function(date) {
+	date = date.replace(/_/g,'');
+	date = date.split('/');
+
+	var regexDay = /(0[1-9]|[1-2][0-9]|3[0-1])/;
+	if (!regexDay.test(date[0])) {
+		return false;
+	}
+
+	var regexMonth = /(0[1-9]|1[0-2])/;
+	if (!regexMonth.test(date[1])) {
+		return false;
+	}
+
+	var regexYear = /[0-9]/g;
+	if (!regexYear.test(date[2])) {
+		return false;
+	}
+
+	return true;
+}
+
+// Validação de data e tempo
+validator.isDateTimeValid = function(dateTime) {
+	date = dateTime.replace(/_/g,'');
+	date = date.split(' ');
+	dateFormat = date[0].split('/');
+	if (!date[1]) {
+		return false;
+	}
+	time = date[1].split(':');
+
+	var regexDay = /(0[1-9]|[1-2][0-9]|3[0-1])/;
+	if (!regexDay.test(dateFormat[0])) {
+		return false;
+	}
+
+	var regexMonth = /(0[1-9]|1[0-2])/;
+	if (!regexMonth.test(dateFormat[1])) {
+		return false;
+	}
+
+	var regexYear = /[0-9]/g;
+	if (!regexYear.test(dateFormat[2])) {
+		return false;
+	}
+
+	var regexHour = /(0[0-9]|1[0-9]|2[0-3])/;
+	if (!regexHour.test(time[0])) {
+		return false;
+	}
+
+	var regexMinute = /([0-5][0-9])/;
+	if (!regexMinute.test(time[1])) {
+		return false;
+	}
+
+	return true;
+}
+
+// Valição de CEP
+validator.isBirthDateValid = function(date) {
+	date = date.replace(/_/g,"");
+	date = date.split('/');
+
+	var regexDay = /(0[1-9]|[1-2][0-9]|3[0-1])/;
+	if (!regexDay.test(date[0])) {
+		return false;
+	}
+
+	var regexMonth = /(0[1-9]|1[0-2])/;
+	if (!regexMonth.test(date[1])) {
+		return false;
+	}
+
+	var regexYear = /(19[1-9][0-9]|200[0-9]|201[0-9])/;
+	if (!regexYear.test(date[2])) {
+		return false;
+	}
+
+	return true;
+}
+
+validator.isHolderName = function(name) {
+	if (!/^[a-zA-Z\s]+$/.test(name)) {
+		return false;
+	}
+	if (!/\s/g.test(name)) {
+		return false;
+	}
+
+	return true;
+}
+
+validator.hasWordQuantity = function(text, wordsQuantity) {
+	wordsText = text.split(' ');
+	lastPosition = wordsText.length-1;
+
+	if (wordsText[lastPosition] == '') {
+		wordsText.splice(lastPosition,1);
+	}
+	if (wordsText.length >= wordsQuantity) {
+		return true;
+	}
+	return false;
+}
+
+/**
+ * Reset de regras do formulário
+ * @param {string} formSelector
+ */
+validator.resetRules = function (formSelector) {
+	$(formSelector).removeData('validator');
+}
+
+$(function(){
+	validator.defaults();
+	validator.emailValidator();
+	//validator.customerValidator();
+	validator.zipcodeValidator()
+	validator.addressValidator();
+	validator.couponValidator();
+	validator.checkoutValidator();
+	//validator.braspagValidator();
+	//validator.checkoutValidator();
+});

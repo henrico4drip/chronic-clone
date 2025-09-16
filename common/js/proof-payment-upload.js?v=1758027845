@@ -1,0 +1,107 @@
+var proofPaymentUpload = {};
+
+proofPaymentUpload.paymentUploadUrl = helper.getBaseUrl() + '/ajax/upload.php?act=image&tipo=comprovante';
+proofPaymentUpload.paymentUrl = helper.getBaseUrl() + '/ajax/checkout/pagamento.php';
+proofPaymentUpload.orderSelector = '[data-order]';
+proofPaymentUpload.modalUploadButtonSelector = '#saveupload';
+proofPaymentUpload.imageorderContainer = "#imageorderContainer";
+proofPaymentUpload.imageorderElement = "imageupload";
+proofPaymentUpload.imageorderId = "#imageupload"
+
+proofPaymentUpload.getImage = function() {
+	var data = new FormData();
+	data.append('file', $('#fileimagem')[0].files[0]);
+
+	return data;
+}
+
+proofPaymentUpload.getOrderId = function() {
+	let id = parseInt($(proofPaymentUpload.orderSelector).val());
+
+	if (!id || id <= 0) {
+		url_string = window.location.href;
+		url = new URL(url_string);
+		id = url.searchParams.get('id');
+	}
+
+	return id;
+}
+
+proofPaymentUpload.startUploadEvent = function() {
+	if (!$(proofPaymentUpload.modalUploadButtonSelector).length) {
+		return;
+	}
+
+	if (!$(proofPaymentUpload.imageorderId).attr('src')) {
+		$(proofPaymentUpload.imageorderId).hide();
+	}
+
+	$(document).on('click', proofPaymentUpload.modalUploadButtonSelector, function() {
+		data = proofPaymentUpload.getImage();
+
+		let id = proofPaymentUpload.getOrderId();
+		let queryOrderId = `&idped=${id}`;
+
+		$.ajax({
+			url: proofPaymentUpload.paymentUploadUrl + queryOrderId,
+			data: data,
+			processData: false,
+			contentType: false,
+			type: 'POST',
+			success: function(data) {
+				proofPaymentUpload.responseImageUploaded(data);
+			}
+		});
+	});
+
+	document.getElementById('fileimagem').onchange = function (evt) {
+		var tgt = evt.target,
+		files = tgt.files;
+
+		if (FileReader && files && files.length) {
+			var fr = new FileReader();
+			fr.onload = function () {
+				document.getElementById(proofPaymentUpload.imageorderElement).src = fr.result;
+			}
+
+			fr.readAsDataURL(files[0]);
+			$(proofPaymentUpload.modalUploadButtonSelector).removeClass('disabled');
+			$(proofPaymentUpload.imageorderId).show();
+
+			return true;
+		}
+
+		$(proofPaymentUpload.modalUploadButtonSelector).addClass('disabled');
+	}
+}
+
+proofPaymentUpload.responseOrderUpdated = function(data) {
+	if (!data || !data.data.data) {
+		alert('Não foi possível adicionar comprovante de pagamento ao pedido!');
+		return;
+	}
+
+	alert('Comprovante de pagamento adicionado com sucesso!');
+}
+
+
+proofPaymentUpload.responseImageUploaded = function(data) {
+	if (data == '[]') {
+		return;
+	}
+
+	let srcImg = data;
+	let idPed = proofPaymentUpload.getOrderId();
+
+	let dataPost = { 
+		act: 'alterarComprovanteImagem',
+		imgSrc: srcImg,
+		idped: idPed
+	};
+
+	ajax.enqueue(ajax.POST, proofPaymentUpload.paymentUrl, dataPost, 'proofPaymentUpload.responseOrderUpdated');
+}
+
+$(function() {
+	proofPaymentUpload.startUploadEvent();
+});

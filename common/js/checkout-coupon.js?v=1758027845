@@ -1,0 +1,282 @@
+var checkoutCoupon = {};
+
+checkoutCoupon.orderUrl = helper.getBaseUrl() + '/ajax/checkout/pedido.php';
+checkoutCoupon.containerSelector = '[data-checkout-coupon]';
+checkoutCoupon.errorContainerSelector = '[data-checkout-coupon-error]';
+checkoutCoupon.applyButtonSelector = '[data-checkout-coupon-apply]';
+checkoutCoupon.removeButtonSelector = '[data-checkout-coupon-remove]';
+checkoutCoupon.fieldSelector = '[data-checkout-coupon-field]';
+
+checkoutCoupon.initialize = function() {
+	if (!helper.isCheckoutPage()){
+		return;
+	}
+
+	checkoutCoupon.applyButtonEvent();
+	checkoutCoupon.removeButtonEvent();
+	checkoutCoupon.formInputListener();
+	checkoutCoupon.checkAutomaticApplication();
+	checkoutCoupon.checkValidation();
+
+	checkoutCoupon.loadTemplate();
+}
+
+checkoutCoupon.formInputListener = function () {
+	var event = 'keypress';
+	$(document).on(event, checkoutCoupon.fieldSelector, function(e) {
+		// On pressing "ENTER" key
+		if (e.which == 13) {
+			checkoutCoupon.submit();
+			e.stopPropagation();
+			e.preventDefault();
+
+			return false;
+		}
+	});
+}
+
+checkoutCoupon.applyButtonEvent = function() {
+	$(document).on('click', checkoutCoupon.applyButtonSelector, function(e) {
+		checkoutCoupon.submit();
+	});
+}
+
+checkoutCoupon.removeButtonEvent = function() {
+	$(document).on('click', checkoutCoupon.removeButtonSelector, function(e) {
+		checkoutCoupon.remove();
+	});
+}
+
+checkoutCoupon.loadTemplate = function() {
+	var tpl = template.getTemplate('compra/checkoutcupom', { coupon: orderCoupon.appliedCoupon });
+	$(checkoutCoupon.containerSelector).html(tpl);
+}
+
+checkoutCoupon.show = function() {
+	$(checkoutCoupon.containerSelector).removeClass('d-none');
+	checkoutCoupon.loadTemplate();
+}
+
+checkoutCoupon.hide = function() {
+	$(checkoutCoupon.containerSelector).addClass('d-none');
+}
+
+checkoutCoupon.defineCoupon = function(coupon) {
+	orderCoupon.defineCoupon(coupon);
+	checkoutCoupon.loadTemplate();
+}
+
+checkoutCoupon.submit = function() {
+	$(document).trigger('checkout.coupon.submitted');
+
+	if (!validator.isCouponFormValid()) {
+		return;
+	}
+
+	var coupon = $(checkoutCoupon.fieldSelector).val();
+
+	if (!coupon) {
+		return;
+	} else if (coupon == orderCoupon.appliedCoupon.reference) {
+		return;
+	}
+
+	checkoutCoupon.apply(coupon);
+}
+
+checkoutCoupon.apply = function(coupon) {
+	if (!coupon) {
+		return;
+	}
+
+	var data = {
+		act: 'aplicarcupom',
+		cupom: coupon
+	};
+
+	loading.show(checkoutCoupon.containerSelector);
+	ajax.enqueue(ajax.POST, urlOrder, data, 'checkoutCoupon.handleAppliedCoupon');
+}
+
+checkoutCoupon.remove = function() {
+	var data = { 
+		act: 'removerCupom'
+	};
+
+	loading.show(checkoutCoupon.containerSelector);
+	ajax.enqueue(ajax.POST, checkoutCoupon.orderUrl, data, 'checkoutCoupon.handleRemovedCoupon');
+}
+
+checkoutCoupon.handleAppliedCoupon = function(response) {
+	loading.hide();
+	if (response.error) {
+		var message =  response.message || 'Cupom inv&aacute;lido';
+		$(checkoutCoupon.errorContainerSelector).html(message);
+		return;
+	}
+
+	if (!response.data || !response.data.data) {
+		return;
+	}
+
+	var responseData = response.data.data;
+	var coupon = responseData.cupom;
+	var isModal = responseData.isModal;
+	var listItems = responseData.listarItens;
+	var showModalGiftProductCouponModal = responseData.showModal;
+	var showSalesmanSelect = responseData.showSalesman;
+	var giftUnitsAdded = responseData.giftUnitsAdded;
+	var modalErrors = responseData.modalErrors;
+	var modalAlerts = responseData.modalAlerts;
+
+	checkoutCoupon.defineCoupon(coupon);
+
+	if (isModal) {
+		helper.closeModal();
+	}
+
+	$(document).trigger('checkout.coupon.applied', [coupon]);
+
+	// Handle Delivery Updates
+	if (showModalGiftProductCouponModal) {
+		address.checkDeliveryUpdate(response, false);
+	} else {
+		address.checkDeliveryUpdate(response, true);
+	}
+
+	if (listItems) {
+		cart.removeItems();
+		cart.listItems(updateCartPrice = false);
+	}
+
+	address.setSelectedDeliveryCall(true);
+	checkoutPayment.loadPayments(true);
+
+	if (showModalGiftProductCouponModal) {
+		orderCoupon.showAddedGiftUnitsModal(giftUnitsAdded, modalAlerts, modalErrors);
+	}
+
+	if (!showSalesmanSelect) {
+		salesman.setSelectedSalesman(0);
+		salesman.hideSalesmanContent();
+	}
+}
+
+checkoutCoupon.handleRemovedCoupon = function(response) {
+	loading.hide();
+	if (response.error || !response.data || !response.data.data) {
+		console.log(response);
+		return;
+	}
+
+	var responseData = response.data.data;
+	var listItems = responseData.listarItens;
+
+	checkoutCoupon.defineCoupon(null);
+	$(document).trigger('checkout.coupon.removed');
+
+	// Handle Delivery Updates
+	address.checkDeliveryUpdate(response);
+
+	if (listItems) {
+		cart.removeItems();
+		cart.listItems(updateCartPrice = false);
+	}
+
+	checkout.loadOrderValues();
+	checkoutPayment.loadPayments(true);
+
+	salesman.showSalesmanContent();
+}
+
+checkoutCoupon.isSalesmanLinked = function () {
+	if (!orderCoupon.appliedCoupon.salesmanId) {
+		return false
+	}
+
+	return true;
+}
+
+checkoutCoupon.isCouponApplied = function () {
+	return orderCoupon.appliedCoupon.applied;
+}
+
+checkoutCoupon.checkAutomaticApplication = function () {
+	$(document).on('checkout.step', function (e, step, stepName) {
+		if (step !== 4 || stepName != 'payment-selection') {
+			return;
+		} else if (checkoutCoupon.isCouponApplied()) {
+			return;
+		}
+
+		var data = { 
+			act: 'checarAplicacaoAutomaticaCupom'
+		};
+
+		loading.show(checkoutCoupon.containerSelector);
+		ajax.enqueue(ajax.POST, checkoutCoupon.orderUrl, data, 'checkoutCoupon.handleAutomaticApplication');
+	});
+
+}
+
+checkoutCoupon.handleAutomaticApplication = function(response) {
+	loading.hide();
+	if (response.error) {
+		console.error(response);
+		return;
+	}
+
+	data = response.data.data;
+	var apply = 'aplicar' in data ? data.aplicar : false;
+	if (!apply) {
+		return;
+	}
+
+	var coupon = 'cupom' in data ? data.cupom : false;
+	if (!coupon) {
+		return;
+	}
+
+	checkoutCoupon.coupon = coupon;
+
+	var data = JSON.stringify({
+		'cupom': coupon,
+		'isModal': true
+	});
+	var action = 'aplicarcupom';
+	var callback = 'checkoutCoupon.handleAppliedCoupon';
+	var message = 'O cupom: ' + coupon.toUpperCase() + ' est&#225; habilitado em seu cadastro, deseja aplicar em seu pedido? ';
+
+	ajaxutils.showAskModal(message, checkoutCoupon.orderUrl, action, data, callback);
+}
+
+checkoutCoupon.checkValidation = function() {
+	$(document).on('checkout.step', function (e, step, stepName) {
+		if (step !== 4 || stepName != 'payment-selection' || !checkoutCoupon.isCouponApplied()) {
+			return;
+		}
+
+		if (checkoutCoupon.isSalesmanLinked()) {
+			salesman.hideSalesmanContent();
+		}
+
+		var data = {
+			act: "validarCupom",
+			couponName: orderCoupon.appliedCoupon.reference
+		};
+
+		ajax.enqueue(ajax.POST, urlOrder, data, 'checkoutCoupon.handleCheckValidation');
+	});
+}
+
+checkoutCoupon.handleCheckValidation = function(response) {
+	if (response.data.data.isValid) {
+		return;
+	}
+
+	checkoutCoupon.remove();
+}
+
+$(function() {
+	checkoutCoupon.initialize();
+});

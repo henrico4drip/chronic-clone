@@ -1,0 +1,90 @@
+var layout = {};
+
+layout.triggerPaymentClick = function() {
+	$("#payment-tab .nav-link").on("click", function(){
+		$(this).find('input').prop('checked', true);
+	});
+}
+
+layout.toggleOrderSummary = function() {
+	$(".toggle-summary").on("click", function(){
+		$("#order-summary").toggleClass('open');
+	});
+}
+
+layout.verifyCompanyIeExempt = function(companyIeExemptSelector, companyIe, event = null) {
+	if ($(companyIeExemptSelector).is(':checked')) {
+		$(companyIe).prop('readonly', true);
+		$(companyIe).val('Isento');
+	} else {
+		$(companyIe).prop('readonly', false);
+		$(companyIe).prop('disabled', false);
+
+		if (event == 'click') {
+			$(companyIe).val('');
+		}
+	}
+}
+
+layout.companyIeExempt = function() {
+	var companyIeExempt = ".customer-form input[name='companyIeExempt'], input[data-customer-ie-exempt]";
+	var companyIe = ".customer-form input[name='companyIe'], input[data-customer-ie]";
+	var event = "click";
+	
+	layout.verifyCompanyIeExempt(companyIeExempt, companyIe);
+	companyIe += ", input[data-change-customer-ie]";
+
+	$(document).on(event, companyIeExempt, function(e) {
+		layout.verifyCompanyIeExempt(companyIeExempt, companyIe, event);
+	});
+}
+
+
+layout.enableTooltips = function() {
+	$('[data-toggle="tooltip"]').tooltip();
+}
+
+layout.slideOrderSummary = function() {
+	$(window).scroll(function() {
+		var scrolltop = $(window).scrollTop();
+		var orderSummary = $("#order-summary");
+		if (scrolltop >= 100) {
+			orderSummary.addClass("slide");
+		}
+		else {
+			orderSummary.removeClass("slide");
+		}
+	});
+}
+
+layout.selectCurrentLPageLink = function() {
+	$(".customer-panel .shortcut a[href='" + location.href + "']").addClass("current");
+}
+
+layout.toggleCustomerMenuMobile = function() {
+	$(".customer-panel .shortcut .toggle-secondary-list").on("click", function(){
+		$(".secondary-list").toggleClass('open');
+	});
+}
+
+layout.highlightCurrentListSearchPageLink = function() {
+	$(".search-lists .shortcut a[href*='" + location.href + "']").addClass("current");
+}
+
+layout.toggleListSearchMenuMobile = function() {
+	$(".search-lists .shortcut .toggle-secondary-list").on("click", function(){
+		$(".secondary-list").toggleClass('open');
+	});
+}
+
+$(function(){
+	layout.triggerPaymentClick();
+	layout.toggleOrderSummary();
+	layout.companyIeExempt();
+	layout.enableTooltips();
+	layout.slideOrderSummary();
+	layout.selectCurrentLPageLink();
+	layout.toggleCustomerMenuMobile();
+	layout.highlightCurrentListSearchPageLink();
+	layout.toggleListSearchMenuMobile();
+});

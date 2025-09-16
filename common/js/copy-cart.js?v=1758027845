@@ -1,0 +1,146 @@
+var copyCart = [];
+
+copyCart.selector = '#selector';
+copyCart.modalSelect = '[modal-copy-customer]';
+copyCart.idcustomer = '[id-customer-text]';
+copyCart.orderAjaxUrl = helper.getBaseUrl() + '/ajax/checkout/pedido.php';
+copyCart.clientAjaxUrl = helper.getBaseUrl() + '/ajax/cliente.php';
+copyCart.copyButton = 'button.copy';
+copyCart.openModalButton = '.openModalCopyCart';
+copyCart.clientInformationsModal = '.client-info-modal';
+
+copyCart.openModalEvents = function() {
+	$(copyCart.openModalButton).on('click', function() {
+		copyCart.updateChangeInformations($(this));
+		$(copyCart.modalSelect).modal('show');
+	});
+}
+
+copyCart.destroyChosen = function() {
+	$(copyCart.modalSelect).on('hidden.bs.modal', function() {
+		$(copyCart.selector).select2('destroy');
+		$(copyCart.selector).html('');
+	});
+}
+
+copyCart.updateChangeInformations = function (element) {
+	let informations = element.find('.changeInformations');
+	let clientId = informations.find('.customer-id').text();
+	let clientEmail = informations.find('.customer-email').text();
+	let clientPhone = informations.find('.customer-phone').text();
+	let clientDocument = informations.find('.customer-document').text();
+	let clientSubtotal = informations.find('.cart-subtotal').text();
+	let clientQuantity = informations.find('.cart-quantity').text();
+
+	let data = [];
+	data['customer-id'] = clientId;
+	data['customer-email'] = clientEmail;
+	data['customer-phone'] = clientPhone;
+	data['customer-document'] = clientDocument;
+	data['cart-subtotal'] = clientSubtotal;
+	data['cart-quantity'] = clientQuantity;
+
+	$(copyCart.clientInformationsModal).html(copyCart.getChangeInformationsHtml(data));
+
+	$(copyCart.copyButton).attr('id-customer', clientId);
+}
+
+copyCart.getChangeInformationsHtml = function(data) {
+	$html = `
+		<h6><span> Cliente: </span>  ${data['customer-id']} </h6>
+		<h6><span> E-mail: </span> ${data['customer-email']} </h6>
+		<h6><span> Telefone: </span> ${data['customer-phone']} </h6>
+		<h6><span> CPF/CNPJ: </span> ${data['customer-document']} </h6>
+		<h6><span> Subtotal: </span> ${data['cart-subtotal']} </h6>
+		<h6><span> Itens: </span> ${data['cart-quantity']} </h6>
+	`;
+
+	return $html;
+}
+
+copyCart.enableModalEvents = function() {
+	$(copyCart.modalSelect).on('shown.bs.modal', function() {
+		copyCart.enableChosen(copyCart.selector);
+	});
+}
+
+copyCart.enableChosen = function() {
+	$(copyCart.selector).select2({
+		language: {
+			noResults: function () {
+				return "Email não foi encontrado";
+			},
+			searching: function() {
+				return "Buscando...";
+			}
+		},
+		ajax: {
+			delay: 250,
+			dataType: 'json',
+			type: "GET",
+			url: copyCart.clientAjaxUrl,
+			data: function (params) {
+				var query = {
+					act: 'pesquisar',
+					buscaValor: params.term
+				}
+
+				return query;
+			},
+			
+		},
+		placeholder: "Id do cliente, e-mail, nome, fantasia ou razão"
+	});
+}
+
+copyCart.showMessage = function(response) {
+	let message = 'Os itens foram adicionados aos carrinhos dos clientes com sucesso!';
+
+	if (!response.data) {
+		message = 'Os itens não foram adicionados aos carrinhos dos clientes';
+	}
+
+	alert(message);
+}
+
+copyCart.enableClickEventCopyButton = function() {
+	$(`${copyCart.modalSelect} ${copyCart.copyButton}`).on('click', function() {
+		loading.show();
+		let idcustomer = $(this).attr('id-customer');
+		let clientIds = $(`${copyCart.selector}`).select2().val();
+
+		let data = {
+			idCliente: idcustomer,
+			idsClientes: clientIds
+		}
+
+		$.ajax({
+			url: `${copyCart.orderAjaxUrl}?act=copiarCarrinhoParaClientes`,
+			data: data,
+			type: 'POST',
+			success: function(data) {
+				copyCart.enableChosen(idcustomer);
+				loading.hide();
+				copyCart.showMessage(data);
+			}
+		});
+
+		$('.close').click();
+	});
+}
+
+copyCart.start = function() {
+	if ($('[data-copy-customer-modal]').length <= 0) {
+		return;
+	}
+
+	copyCart.openModalEvents();
+	copyCart.destroyChosen();
+	copyCart.enableModalEvents();
+	copyCart.enableClickEventCopyButton();
+}
+
+
+$(function() {
+	copyCart.start();
+})

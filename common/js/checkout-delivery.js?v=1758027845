@@ -1,0 +1,54 @@
+checkoutDelivery = {};
+
+checkoutDelivery.dataSectionDelivery = ".data-section-delivery";
+checkoutDelivery.inputDeliverySearchMobile = `${checkoutDelivery.dataSectionDelivery} .group-search input.mobile-input`;
+checkoutDelivery.inputDeliverySearchDesktop = `${checkoutDelivery.dataSectionDelivery} .group-search input.desktop-input`;
+checkoutDelivery.inputDeliverySelector = $(window).width() > 425 ? checkoutDelivery.inputDeliverySearchDesktop : checkoutDelivery.inputDeliverySearchMobile;
+checkoutDelivery.deliveryNameValue = "[delivery-name-value]:not([data-correios-retirada])";
+checkoutDelivery.deliveryPickupServiceItem = '[data-correios-retirada]';
+
+checkoutDelivery.removeAccentsFromDataDeliveries = function() {
+    $(checkoutDelivery.deliveryNameValue).each(function(){
+        atributeValue = $(this).attr('delivery-name-value');
+        atributeValue = atributeValue.normalize('NFD').replace(/[\u0300-\u036f]/g, "");
+        $(this).attr('delivery-name-value', atributeValue);
+    });
+}
+
+checkoutDelivery.startSearchDeliveryItemsEvent  = function() {
+    $(document).on('keyup', checkoutDelivery.inputDeliverySelector, function() {
+        checkoutDelivery.removeAccentsFromDataDeliveries();
+
+        let searchValue = $(checkoutDelivery.inputDeliverySelector).val();
+        searchValue = searchValue.replace(/[^a-z0-9À-ú\s]/gi,'');
+        searchValue = searchValue.normalize('NFD').replace(/[\u0300-\u036f]/g, "");
+
+        $(checkoutDelivery.inputDeliverySelector).val(searchValue);
+
+        if (!searchValue) {
+            $(checkoutDelivery.deliveryNameValue).show();
+            $(checkoutDelivery.deliveryPickupServiceItem).show();
+            return;
+        }
+
+        var searchSelector = `[delivery-name-value*="${searchValue}" i]`;
+
+        //Filtra fretes normais
+        $(checkoutDelivery.deliveryNameValue).hide();
+        $(searchSelector).show();
+        $(`${searchSelector}`).show();
+
+        //Filtra serviços de retirada (locker, clique e retire, ...)
+        $(checkoutDelivery.deliveryPickupServiceItem).each(function() {
+            if ($(this).find('.item:visible').length > 0) {
+                $(this).show();
+            } else {
+                $(this).hide();
+            }
+        });
+    })
+}
+
+$(function() {
+    checkoutDelivery.startSearchDeliveryItemsEvent();
+});

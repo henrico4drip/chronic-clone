@@ -1,0 +1,81 @@
+giftPackage = {};
+var urlOrder =  helper.getBaseUrl() +  '/ajax/checkout/pedido.php';
+
+giftPackage.checkboxSelector = "input[name='pack-up-gift']";
+giftPackage.toPackageGift = "input[name='iembalarParaPresente']";
+giftPackage.message = "textarea[name='imensagemeEmbalagemPresente']";
+giftPackage.messageSection = '[data-ordergiftpackage-message-section]';
+giftPackage.dataMessage = "input[name='imensagemeEmbalagemPresente']";
+giftPackage.storageService = new LocalStorageService();
+
+giftPackage.selectedDeliveries = function () {
+	var selector = giftPackage.checkboxSelector
+	var event = "change";
+
+	$(document).on(event, selector, function(e) {
+		giftPackage.changeGiftPackageValue();
+	});
+}
+
+giftPackage.changeGiftPackageValue = function () {
+	var giftPackageEnable = $(giftPackage.checkboxSelector + ':checked').val();
+
+	if (typeof giftPackageEnable === "undefined") {
+		$(giftPackage.messageSection).addClass('d-none');
+		$(giftPackage.dataMessage).val('');
+		$(giftPackage.messageSection + ' textarea').val('');
+		$(giftPackage.toPackageGift).val(false);
+	} else {
+		$(giftPackage.messageSection).removeClass('d-none');
+		$(giftPackage.toPackageGift).val(true);
+	}
+
+	var data = {
+		act: 'alterarembalagenspresente',
+		giftPackageEnable: giftPackageEnable
+	};
+
+	ajax.enqueue(ajax.POST, urlOrder, data, 'checkout.loadOrderValues');
+}
+
+giftPackage.messageListener = function () {
+	var storageKey = 'giftPackageMessage';
+
+	$(document).on('checkout.values.loaded', function(e) {
+		if (!giftPackage.storageService.has(storageKey)) {
+			return null;
+		}
+
+		let messageText = giftPackage.storageService.fetch(storageKey).value.messageText;
+		$(giftPackage.message).val(messageText);
+	});
+
+	var expiration = 120;
+
+	$(giftPackage.message).on('paste keyup', function(e) {
+		let messageText = $(this).val().trim();
+		$(giftPackage.dataMessage).val(messageText);
+		giftPackage.storageService.save(storageKey, {messageText}, expiration);
+	});
+}
+
+$(document).on('checkout.values.loaded', function(e) {
+	if (checkout.order.toPackageGift == true) {
+		$(giftPackage.checkboxSelector).prop('checked', true);
+		$(giftPackage.messageSection).removeClass('d-none');
+		$(giftPackage.toPackageGift).val(true);
+	} else {
+		$(giftPackage.checkboxSelector).prop('checked', false);
+		$(giftPackage.messageSection).addClass('d-none');
+		$(giftPackage.messageSection + ' textarea').val('');
+		$(giftPackage.toPackageGift).val(false);
+	}
+});
+
+$(function(){
+	giftPackage.selectedDeliveries();
+
+	$(document).on('templates.loaded', function() {
+		giftPackage.messageListener();
+	});
+});

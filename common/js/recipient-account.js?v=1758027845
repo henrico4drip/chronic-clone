@@ -1,0 +1,45 @@
+var recipientAccount = {};
+
+/**
+ * Função de inicialização
+ */
+recipientAccount.intialize = function () {
+    recipientAccount.documentTypeListener();
+}
+
+/**
+ * Listener para ocultação/exibição de campos de documento
+ */
+recipientAccount.documentTypeListener = function () {
+    var documentTypeSelector = $('#documentType');
+
+    documentTypeSelector.on('change', function (e) {
+        documentType = $(this).val();
+        recipientAccount.changeDocumentInputExhibition(documentType);
+        return;
+    });
+
+    documentType = documentTypeSelector.find(':selected').val();
+    recipientAccount.changeDocumentInputExhibition(documentType);
+}
+
+/**
+ * Ocultação/exibição de campos de documento
+ * @param {string} documentType
+ */
+recipientAccount.changeDocumentInputExhibition = function (documentType) {
+    if (documentType === 'cpf') {
+        helper.changeElementExhibition('.cpf', 'show');
+        helper.changeElementExhibition('.cnpj', 'hide');
+    } else if (documentType === 'cnpj') {
+        helper.changeElementExhibition('.cnpj', 'show');
+        helper.changeElementExhibition('.cpf', 'hide');
+    }
+}
+
+/**
+ * Invocação de função de inicialização com o DOM pronto
+ */
+$(function() {
+	recipientAccount.intialize();
+})

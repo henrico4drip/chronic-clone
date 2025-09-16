@@ -1,0 +1,327 @@
+var salesman = [];
+
+// Urls
+var urlSalesman = helper.getBaseUrl() +  '/ajax/vendedor.php'
+var urlOrder = helper.getBaseUrl() +  '/ajax/checkout/pedido.php'
+var customerDetailsUrl = helper.getBaseUrl() + '/ajax/vendedor/detalhescliente';
+var customerPaymentLink = helper.getBaseUrl() + '/ajax/vendedor/criarlinkpagamentocliente';
+var salesmanListElement = ".salesman-list";
+
+// Static Variables
+salesman.salesmanList = [];
+// vincular cliente ao vendedor
+salesman.findCustomerButton = '[data-salesman-find-customer-button]';
+salesman.searchCustomerSection = '[data-search-customer-section]';
+salesman.createNewCustomerButton = '[data-create-new-customer]';
+salesman.clearCustomerSearchFields = '[data-salesman-clean-button]';
+salesman.customerSalesmanSection = '[data-link-customer-salesman-section]';
+salesman.vinculateCustomerToSalesman = '[data-vinculate-customer-salesman-form]';
+salesman.vinculateCustomerToSalesmanSection = '[data-vinculate-customer-salesman-section]';
+salesman.vinculateCustomerToSalesmanButton = '[data-vinculate-customer-salesman-section] button';
+salesman.confirmVinculateCustomerModal = '[data-confirm-vinculate]';
+salesman.salesmanSelectCannotChange = '.salesman-order-nochange';
+salesman.selectedSalesman = 'data-selected-salesman';
+salesman.canVinculateCustomer = false;
+
+salesman.initialize = function () {
+	if (!helper.isCheckoutPage()){
+		return;
+	}
+
+	salesman.disableSalesmanSelect();
+
+	var data = { 
+		act: 'listarVendedores'
+	};
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'salesman.setSalesmanList');
+}
+
+salesman.disableSalesmanSelect = function () {
+	$(salesman.salesmanSelectCannotChange).attr(salesman.selectedSalesman, $(salesman.salesmanSelectCannotChange).val());
+	$(salesman.salesmanSelectCannotChange).css('background-color', 'rgb(204, 204, 204)');
+
+	$(salesman.salesmanSelectCannotChange).on('change', function() {
+		defaultvalue = $(this).attr(salesman.selectedSalesman);
+		$(this).val(defaultvalue);
+	});
+}
+
+salesman.getSalesman = function (data){
+	if (typeof(data) === 'undefined' || data.length == 0 || data == false) {
+		return;
+	}
+
+	var salesmanInst = {};
+	salesmanInst.option = data || '';
+	return salesmanInst;
+}
+
+salesman.filterSalesmanAsObject = function (data) {
+	if (typeof(data) === 'undefined' || data.length == 0 || data == false) {
+		return;
+	}
+
+	var salesmanObject = new Object();
+	salesmanObject.id = data.val();
+	salesmanObject.name = data.text();
+
+	return salesmanObject;
+}
+
+salesman.setSalesmanList = function(response) {
+	salesman.salesmanList = [];
+
+	if (response.data.data.length == 0) {
+		salesman.hideSalesmanContent();
+		return;
+	}
+
+	$.each(response.data, function(key, value) {
+		salesman.salesmanList.push(salesman.getSalesman(value));
+	});
+
+	salesman.fillSalesmanList();
+}
+
+salesman.getSalesmanForTemplate = function () {
+	var i = 0;
+	var salesmanInst = {
+		"data": [],
+	};
+
+	$.each(salesman.salesmanList, function(key, value) {
+		var item = {
+			option: value.option.replace(/^\s+|\s+$/g,"")
+		};
+		salesmanInst.data[i] = item;
+		i++;
+	});
+	return salesmanInst;
+}
+
+salesman.fillSalesmanList  = function () {
+	if (salesman.salesmanList.length == 0) {
+		salesman.hideSalesmanContent();
+		return;
+	}
+
+	$(salesmanListElement).empty();
+	var salesmanInst = salesman.getSalesmanForTemplate();
+	var tplData = {
+		"salesman": salesmanInst.data
+	};
+	var tpl = template.getTemplate('compra/checkoutvendedorlista', tplData);
+	$(salesmanListElement).append(tpl);
+
+	salesman.changeSalesmanEvent();
+}
+
+salesman.changeSalesmanEvent  = function () {
+	var event = "change";
+
+	$(document).on(event, salesmanListElement, function(e) {
+		var salesmanId = salesman.getSelectedSalesman();
+		salesman.setSelectedSalesman(salesmanId);
+	});
+
+	var salesmanId = salesman.getSelectedSalesman();
+	salesman.setSelectedSalesman(salesmanId);
+}
+
+salesman.getSalesmanObjectById = function(salesmanId) {
+	var salesmanOption = $("select.salesman-list option[value='" + salesmanId + "']");
+	if (salesmanOption.length <= 0) {
+		return;
+	}
+
+	return salesman.filterSalesmanAsObject(salesmanOption);
+}
+
+salesman.getSelectedSalesman = function () {
+	var salesmanId = $("select.salesman-list option:selected").val();
+	return salesmanId;
+}
+
+salesman.setSelectedSalesman = function (salesmanId) {
+	$("input[name='ivendedor']").val(salesmanId);
+}
+
+salesman.hideSalesmanContent = function () {
+	$(".salesman-content").addClass("d-none");
+}
+
+salesman.showSalesmanContent = function () {
+	if ($(".salesman-content").hasClass("d-none")) {
+		$(".salesman-content").removeClass("d-none");
+	}
+}
+
+// Salesman customers functions
+salesman.showCustomerModal = function(e) {
+	var data = {
+		customerId: $(this).attr('data-customer-id')
+	};
+
+	ajax.enqueue(ajax.GET, customerDetailsUrl, data, 'salesman.showDetailCustomerModalData');
+}
+
+salesman.showDetailCustomerModalData = function(response) {
+	if (response.error) {
+		return;
+	}
+
+	salesman.showModal(response.data.html);
+}
+
+salesman.showGeneratePaymentCustomerModal = function(e) {
+	var tplData = {
+		customerId: $(this).attr('data-customer-payment-link')
+	};
+
+	var tpl = template.getTemplate('vendedor/modalgerarlinkpagamento', tplData);
+
+	salesman.showModal(tpl);
+}
+
+salesman.getCustomerPaymentUrl = function(e) {
+	var data = {
+		customerId: $('[name="customerid"]').val()
+	};
+
+	ajax.enqueue(ajax.GET, customerPaymentLink, data, 'salesman.showCustomerPaymentUrl');
+}
+
+salesman.showCustomerPaymentUrl = function(response) {
+	if (response.error) {
+		return;
+	}
+
+	$('[name="customerlink"]').val(response.data.url);
+}
+
+salesman.showModal = function(html) {
+	var randomName = 'modal' + $.now();
+	var modal = '<div id="' + randomName + '" class="modal fade">'
+				+	'<div class="modal-dialog modal-lg">'
+				+		html
+				+	'</div>'
+				+'</div>'
+				+ `
+				<style>
+					.modal-dialog {
+						background-color: white !important;
+					}
+					.modal-body {
+						width: 100%
+					}
+				</style>
+				`;
+
+	if ($('.ajax-modal-content').length == 0) {
+		$('body').append('<div class="ajax-modal-content">');
+	}
+
+	$('.ajax-modal-content').html(modal);
+	$('#' + randomName).modal('show');
+}
+
+salesman.salesmanCustomersEvent = function() {
+	$(document).on('click', '[data-generate-payment-link]', salesman.getCustomerPaymentUrl);
+	$(document).on('click', '[data-customer-payment-link]', salesman.showGeneratePaymentCustomerModal);
+	$(document).on('click', '[data-customer-id]', salesman.showCustomerModal);
+}
+
+// vincular cliente ao vendedor
+salesman.vinculateCustomerEvents = function() {
+	$(document).on('click', salesman.vinculateCustomerToSalesmanButton, salesman.preSubmitVinculateCustomerToSalesman);
+	$(document).on('click', salesman.findCustomerButton, salesman.findCustomer);
+	$(document).on('click', salesman.confirmVinculateCustomerModal, salesman.submitVinculateCustomerToSalesman);
+	$(document).on('click', salesman.createNewCustomerButton, salesman.redirectToNewCustomerPage);
+	$(document).on('click', salesman.clearCustomerSearchFields, salesman.clearCustomerSearchData);
+}
+
+salesman.findCustomer = function(e) {
+	var data = {
+		act: 'obterSecaoClienteVincular',
+		email: $('[name="bemail"]').val(),
+		cpf: $('[name="bcpf"]').val(),
+		cnpj: $('[name="bcnpj"]').val(),
+		rg: $('[name="brg"]').val()
+	};
+
+	loading.show('.orders-list');
+	ajax.enqueue(ajax.POST, urlSalesman, data, 'salesman.findCustomerResponse');
+}
+
+salesman.findCustomerResponse = function(response) {
+	loading.hide();
+
+	if (response.error || !response.data.data) {
+		return;
+	}
+
+	var message = response.data.data.message;
+	var code = response.data.data.code;
+
+	if (code == 404) {
+		ajaxutils.showCustomModal(ajaxutils.getAskModalHtml(
+			'Erro',
+			'O cliente pesquisado não existe, deseja cadastrá-lo?',
+			'Sim',
+			'Não',
+			'data-create-new-customer'
+		));
+
+		return;
+	} else if (code == 422) {
+		ajaxutils.showAlertModal('', message, 'Erro'); 
+		return;
+	}
+
+	$(salesman.customerSalesmanSection).removeClass('d-none').html(response.data.data.html);
+	$(salesman.vinculateCustomerToSalesmanSection).removeClass('d-none');
+}
+
+salesman.redirectToNewCustomerPage = function(e) {
+	window.location.href = helper.getBaseUrl() + '/cliente/cadastro';
+}
+
+salesman.clearCustomerSearchData = function(e) {
+	$(salesman.searchCustomerSection + ' input').val('');
+}
+
+salesman.preSubmitVinculateCustomerToSalesman = function(e) {
+	e.preventDefault();
+	e.stopPropagation();
+
+	if ($('[name="vendedorvinculado"]').val() == true) {
+		ajaxutils.showCustomModal(ajaxutils.getAskModalHtml(
+			'Alerta',
+			'Esse cliente já está vinculado a um vendedor, deseja continuar?',
+			'Sim',
+			'Não',
+			'data-confirm-vinculate'
+		));
+
+		return false;
+	}
+
+	$(salesman.vinculateCustomerToSalesman).submit();
+}
+
+salesman.submitVinculateCustomerToSalesman = function(e) {
+	helper.closeModal();
+
+	$('.modal.checkout.fade').on('hidden.bs.modal', function(e) {
+		$(salesman.vinculateCustomerToSalesman).submit();
+		$(this).off('hidden.bs.modal');
+	});
+
+	return false;
+}
+
+$(function(){
+	salesman.changeSalesmanEvent();
+	salesman.salesmanCustomersEvent();
+	salesman.vinculateCustomerEvents();
+});

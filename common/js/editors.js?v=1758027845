@@ -1,0 +1,57 @@
+var editors = [];
+
+editors.simpleTextEditor = 'textarea[data-simple-text-editor]';
+editors.uploadImageUrl = helper.getBaseUrl() + '/ajax/upload.php?act=image';
+
+editors.summernote = function() {
+	if (!$(editors.simpleTextEditor).length) {
+		return null;
+	}
+
+	$editor = $(editors.simpleTextEditor);
+	$editor.summernote({
+		lang: 'pt-BR',
+		height: 500,
+		maxheight: 800,
+		callbacks: { // code to correct compatibility bug issue between validate and summernote
+			onChange: function (contents) {
+				$editor.val($editor.summernote('isEmpty') ? '' : contents);
+				validator.active.element($editor);
+			},
+			onImageUpload: function(files) {
+				editors.uploadImage(files[0]);
+			}
+		}
+	});
+}
+
+editors.uploadImage = function(file) {
+	data = new FormData();
+	data.append('file', file);
+
+	$.ajax({
+		data: data,
+		type: 'POST',
+		url: helper.getBaseUrl() + '/ajax/upload.php?act=image',
+		cache: false,
+		contentType: false,
+		processData: false,
+		success: function(response) {
+			if (response.indexOf('https://') == -1) {
+				ajaxutils.showAlertModal(
+					'',
+					'<span class="error-field-list">' + response + '</span>',
+					'Não foi possível inserir essa imagem'
+				);
+				return false;
+			}
+
+			var $image = $('<img class="summernote-editor-image">').attr({src: response, class: 'img-responsive img-expansive'});
+			$editor.summernote('insertNode', $image[0]);
+		}
+	});
+}
+
+$(function() {
+	editors.summernote();
+});

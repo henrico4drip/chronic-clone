@@ -1,0 +1,81 @@
+var masks = {};
+
+masks.loadMasks = function() {
+	// Masks
+	$('input[data-date-hour-mask]').mask('99/99/9999 99:99');
+	$('input[data-date-mask]').mask('99/99/9999');
+
+	$("input.date-format").mask("99/99/9999");
+	$("input.phone").mask("(99) 9999-99999");
+	$("input.cellphone").mask("(99) 9999-99999");
+	$("input.cpf").mask("999.999.999-99");
+	$("input.cnpj").mask("99.999.999/9999-99");
+	$("input.zipcode").mask("99999-999");
+	$("input.zipcode-mask").mask("99999-999");
+	$("input.hour").mask("99:99:99");
+	$("input.creditcard").mask("9999 9999 9999 9999");
+	$("input.amex").mask("9999 999999 99999");
+	$("input.number").mask("99999");
+	$("input.cvv").keyup(function() {
+		$(".cvv").val(this.value.match(/[0-9]*/));
+	});
+	$(".card-holder").on({
+		paste: function(e) {
+			e.preventDefault();
+			pasteDataText = e.originalEvent.clipboardData.getData('text');
+
+			if (/[A-Za-z]/.test(pasteDataText)) {
+				cardHolderName = (pasteDataText.replace(/[\s\s0-9-!$%^&*()_+|~=`\\#{}\[\]:";'<>?,.\/]+/g, ' ')).trim();
+				
+				$(this).val(cardHolderName);
+			} else {
+				return false;
+			}
+		},
+		keydown: function(e) {
+			var input = e.target;
+			var cardHolderName = input.value;
+			var selectEnds = input.selectionEnd;
+
+			if (!/[\sA-Za-z]/.test(String.fromCharCode(e.keyCode))
+				&& e.keyCode != 35
+				&& e.keyCode != 36
+				&& e.keyCode != 46
+				&& e.keyCode != 8
+				&& !(e.keyCode >= 37 && e.keyCode <= 40)
+				|| (e.keyCode >= 96 && e.keyCode <= 111)) {
+				e.preventDefault();
+				return false;
+			}
+			
+			if (e.keyCode == 32 && (cardHolderName[selectEnds - 1] == " " || cardHolderName[selectEnds] == " " || selectEnds == 0 || !cardHolderName)) {
+				e.preventDefault();
+				return false;
+			}
+		},
+		focusout: function(e) {
+			e.preventDefault();
+			cardHolderName = $(this).val().replace(/[\s\s0-9-!$%^&*()_+|~=`\\#{}\[\]:";'<>?,.\/]+/g, ' ').trim();	
+			$(this).val(cardHolderName);
+		}
+	});
+	$('.data').datetimepicker({
+		lang:'pt-BR',
+		timepicker:false,
+		format:'d/m/Y',
+		minDate:false,
+		startDate:false,
+		defaultDate: false,
+		minTime:false,
+		startTime:false,
+		defaultTime: false,
+		timepickerScrollbar: false,
+		scrollMonth: false,
+		scrollTime: false,
+		scrollInput: false
+	});
+}
+
+$(function(){
+	masks.loadMasks();
+});

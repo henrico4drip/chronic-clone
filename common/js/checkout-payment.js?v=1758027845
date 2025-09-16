@@ -1,0 +1,549 @@
+var checkoutPayment = {};
+var customerUseCreditSelector = "input[name='icredito']";
+
+checkoutPayment.paymentUrl = helper.getBaseUrl() + '/ajax/checkout/pagamento.php';
+checkoutPayment.orderUrl = helper.getBaseUrl() + '/ajax/checkout/pedido.php';
+checkoutPayment.paymentFieldSelector = '[data-checkout-payment-field]';
+checkoutPayment.paymentListSelector = '[data-checkout-payment-list]';
+checkoutPayment.paymentItemSelector = '[data-checkout-payment-item]';
+checkoutPayment.paymentContainerSelector = '[data-checkout-payment]';
+checkoutPayment.paymentInfoContainer = '[data-checkout-payment-info]';
+checkoutPayment.waitingInfoSelector = '[data-checkout-payment-waiting]';
+checkoutPayment.creditCardNumber = '[data-creditcard-number]';
+checkoutPayment.installmentSelected = '[data-installments]';
+checkoutPayment.paymentItemAttribute = 'data-payment-id';
+checkoutPayment.loadCredit = false;
+checkoutPayment.customerUseCreditSelector = "input[name='icredito']";
+checkoutPayment.removeCreditSelector = '[data-remove-credit]';
+checkoutPayment.orderCustomerCreditSelector = '#order-customer-credit';
+
+checkoutPayment.preloadedPayment;
+checkoutPayment.preloadedPaymentMethod;
+checkoutPayment.previousPaymentMethod;
+checkoutPayment.actualPaymentMethod;
+checkoutPayment.paymentMethods = [];
+
+checkoutPayment.initialize = function() {
+	if (!helper.isCheckoutPage()) {
+		return;
+	}
+
+	checkoutPayment.paymentInputEvent();
+
+	$(document).on('checkout.selections.loaded', function (e, selectedValues) {
+		checkoutPayment.loadPayments(force = false, loadCredit = false);
+		checkoutPayment.creditcardNumberListener();
+		checkoutPayment.updateInstallments();
+	});
+}
+
+checkoutPayment.paymentInputEvent = function() {
+	$(document).on('click', checkoutPayment.paymentItemSelector, function() {
+		var paymentId = parseInt($(this).attr(checkoutPayment.paymentItemAttribute));
+		checkout.submiting = false;
+
+		if (checkoutPayment.actualPaymentMethod === undefined) {
+			checkoutPayment.preloadedPaymentMethod = paymentId;
+		}
+
+		if (checkoutPayment.actualPaymentMethod != null
+			&& typeof checkoutPayment.actualPaymentMethod !== 'undefined'
+			&& checkoutPayment.actualPaymentMethod.id == paymentId
+		) {
+			return;
+		}
+
+		if (paymentId > 0) {
+			checkoutPayment.changePayment(paymentId);
+		}
+	});
+}
+
+checkoutPayment.loadPaymentTemplate = function() {
+	if (checkoutPayment.actualPaymentMethod == null) {
+		return null;
+	}
+
+	var templateName = 'cliente/pagamentoinfo';
+	var payment = checkoutPayment.actualPaymentMethod;
+	var customer = '';
+	if (customerLoadedData) {
+		customer = customerLoadedData.customer;
+	}
+	var order = checkout.order
+
+	var tplData = {
+		'payment': payment,
+		'customer' : customer,
+		'order' : order
+	};
+
+	if (template.hasTemplate(payment.template)) {
+		templateName = payment.template;
+	}
+
+	var tpl = template.getTemplate(templateName, tplData);
+	$(checkoutPayment.paymentInfoContainer).html(tpl);
+}
+
+checkoutPayment.loadPayments = function(force, loadCredit = false) {
+	force = typeof(force) === 'undefined' ? false : true;
+	checkoutPayment.loadCredit = loadCredit;
+
+	var needUpdate = checkout.order.subtotal != checkout.order.total;
+	if (checkoutPayment.paymentMethods.length > 0 && !force && !needUpdate) {
+		return;
+	}
+
+	checkoutPayment.paymentMethods = [];
+
+	var data = { 
+		act: 'listarformapagamento'
+	};
+	loading.show(checkoutPayment.paymentContainerSelector);
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, checkoutPayment.paymentUrl, data, 'checkoutPayment.definePayments');
+}
+
+checkoutPayment.loadUsingCreditValue = function() {
+	var value = checkoutPayment.customerCreditIsApplied() ? '1' : '0';
+	$(customerUseCreditSelector).val(value);
+}
+
+checkoutPayment.customerCreditIsApplied = function() {
+	return !$(checkoutPayment.orderCustomerCreditSelector).hasClass('d-none');
+}
+
+checkoutPayment.verifyUseCustomerCredit = function() {
+	if (checkoutPayment.customerCreditIsApplied()) {
+		return;
+	}
+
+	var data = JSON.stringify({
+		'isModal': true
+	});
+	var action = 'utilizarcredito';
+	var callback = 'checkoutPayment.applyCustomerCredit';
+	var credit = helper.moneyFormat(customerLoadedData.customer.credit);
+	var message = `Você possui crédito disponível de ${credit} para abater no valor total, deseja aplicar em seu pedido? `;
+
+	ajaxutils.showAskModal(message, orderCoupon.orderUrl, action, data, callback);
+}
+
+checkoutPayment.applyCustomerCredit = function(response) {
+	helper.closeModal();
+
+	if (response.error) {
+		return;
+	}
+
+	if (!customerLoadedData || !customerLoadedData.customer.id) {
+		return;
+	}
+
+	var data = {
+		act: 'aplicarCredito'
+	};
+
+	loading.show(checkoutPayment.paymentContainerSelector);
+	ajax.enqueue(ajax.POST, urlOrder, data, 'checkoutPayment.handleApplyCustomerCredit');
+}
+
+checkoutPayment.handleApplyCustomerCredit = function(data) {
+	loading.hide();
+	checkoutPayment.loadCredit = false;
+
+	if (response.error) {
+		ajaxutils.showAlertModal('Erro', 'Não foi possível aplicar o crédito ao pedido.');
+		return;
+	}
+
+	$(customerUseCreditSelector).val("1");
+	$(document).trigger('checkout.credit.applied', [customerLoadedData.customer.credit]);
+	checkout.loadOrderValues();
+	checkoutPayment.loadPayments(force = true, loadCredit = false);
+}
+
+checkoutPayment.bindRemoveCredit = function() {
+	$(checkoutPayment.removeCreditSelector).click(function(e) {
+		var data = {
+			act: 'removerCredito'
+		};
+
+		loading.show(checkoutPayment.paymentContainerSelector);
+		ajax.enqueue(ajax.POST, urlOrder, data, 'checkoutPayment.handleRemoveCustomerCredit');
+	});
+}
+
+checkoutPayment.handleRemoveCustomerCredit = function(response) {
+	loading.hide();
+
+	if (response.error) {
+		ajaxutils.showAlertModal('Erro', 'Não foi possivel remover o crédito do pedido.');
+		return;
+	}
+
+	$(customerUseCreditSelector).val("0");
+	$(document).trigger('checkout.credit.applied', [customerLoadedData.customer.credit]);
+	checkout.loadOrderValues();
+	checkoutPayment.loadPayments(force = true, loadCredit = false);
+}
+
+checkoutPayment.definePayments = function(response) {
+	loading.hide();
+	if (response.error == true) {
+		return;
+	}
+
+	checkoutPayment.paymentMethods = response.data.data;
+	$(document).trigger('checkout.payments.loaded', [checkoutPayment.paymentMethods]);
+	checkoutPayment.fillPayments();
+}
+
+checkoutPayment.fillPayments = function() {
+	if (checkoutPayment.paymentMethods.length == 0) {
+		return;
+	}
+
+	$(checkoutPayment.paymentListSelector).empty();
+
+	$.each(checkoutPayment.paymentMethods, function(key, value) {
+		var tplData = {
+			'payment': value
+		};
+		var tpl = template.getTemplate('pagamento/checkoutlistapagamento', tplData);
+
+		$(checkoutPayment.paymentListSelector).append(tpl);
+	});
+
+	checkoutPayment.checkPaymentSelection();
+	checkoutPayment.checkPaymentAvailability();
+
+	if (customerLoadedData && customerLoadedData.customer.hasCredit && checkoutPayment.loadCredit) {
+		checkoutPayment.verifyUseCustomerCredit();
+	}
+}
+
+checkoutPayment.checkPaymentSelection = function() {
+	if (checkoutPayment.actualPaymentMethod) {
+		return;
+	}
+
+	if (checkoutPayment.isPaymentAvailable(checkoutPayment.preloadedPayment)) {
+		checkoutPayment.selectPayment(checkoutPayment.preloadedPayment);
+		checkoutPayment.preloadedPayment = null;
+		return;
+	}
+
+	checkoutPayment.selectDefaultPayment();
+}
+
+checkoutPayment.checkPaymentAvailability = function() {
+	if (!checkoutPayment.actualPaymentMethod) {
+		return;
+	}
+
+	if (!checkoutPayment.isPaymentAvailable(checkoutPayment.actualPaymentMethod.id)) {
+		checkoutPayment.selectDefaultPayment();
+	}
+
+	// Se o pagamento atual ainda estiver disponível, fazer marcação transparente, 
+	// para não enviar nova requisição de pagamento desnecessária
+	var payment = $(checkoutPayment.paymentItemSelector + '[' + checkoutPayment.paymentItemAttribute + '="' + checkoutPayment.actualPaymentMethod.id + '"]');
+	if (payment.length > 0) {
+		payment.addClass('active');
+	}
+}
+
+checkoutPayment.getPaymentById = function(paymentMethodId) {
+	if (checkoutPayment.paymentMethods.length == 0) {
+		return null;
+	}
+
+	var paymentMethod = null;
+
+	$.each(checkoutPayment.paymentMethods, function(key, value) {
+		if (value.id == paymentMethodId) {
+			paymentMethod = value;
+			return;
+		}
+	});
+
+	return paymentMethod;
+}
+
+checkoutPayment.getDefaultPayment = function() {
+	if (checkoutPayment.paymentMethods.length == 0) {
+		return null;
+	}
+
+	var defaultPayment = null;
+
+	$.each(checkoutPayment.paymentMethods, function(key, value) {
+		if ('default' in value) {
+			defaultPayment = value;
+			return false;
+		}
+	});
+
+	if (defaultPayment) {
+		return defaultPayment;
+	}
+
+	return $(checkoutPayment.paymentMethods).first()[0];
+}
+
+checkoutPayment.isPaymentAvailable = function(paymentMethod) {
+	if (checkoutPayment.paymentMethods.length == 0) {
+		return false;
+	} else if (!paymentMethod) {
+		return false;
+	}
+
+	var isAvailable = false;
+
+	$.each(checkoutPayment.paymentMethods, function(key, value) {
+		if (value.id == paymentMethod) {
+			isAvailable = true;
+		}
+	});
+
+	return isAvailable;
+}
+
+checkoutPayment.definePreloadedPayment = function(paymentMethod) {
+	if (!paymentMethod) {
+		return;
+	}
+
+	checkoutPayment.preloadedPayment = parseInt(paymentMethod);
+}
+
+checkoutPayment.selectDefaultPayment = function() {
+	if (checkoutPayment.paymentMethods.length == 0) {
+		return;
+	}
+
+	var defaultPayment = checkoutPayment.getDefaultPayment();
+
+	if (typeof defaultPayment === 'object') {
+		checkoutPayment.selectPayment(defaultPayment.id);
+	}
+}
+
+checkoutPayment.selectPayment = function(paymentMethod) {
+	if (typeof(checkoutPayment.actualPaymentMethod) === 'object' && checkoutPayment.actualPaymentMethod != null) {
+		if (paymentMethod == checkoutPayment.actualPaymentMethod.id) {
+			$(checkoutPayment.paymentFieldSelector).val(paymentMethod);
+			return;
+		}
+	}
+
+	var paymentElement = $(checkoutPayment.paymentItemSelector+'['+checkoutPayment.paymentItemAttribute+'="'+paymentMethod+'"]');
+
+	if (paymentElement.length > 0) {
+		paymentElement.trigger('click');
+	}
+}
+
+checkoutPayment.changePayment = function(paymentMethod) {
+	if (paymentMethod == checkoutPayment.actualPaymentMethod || !customerLoadedData) {
+		return;
+	}
+
+	var data = { 
+		act: 'selecionarformapagamento',
+		formaPagamento: paymentMethod,
+	};
+	loading.show(checkoutPayment.paymentContainerSelector);
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, checkoutPayment.paymentUrl, data, 'checkoutPayment.handlePaymentChange');
+}
+
+checkoutPayment.handlePaymentChange = function(response) {
+	loading.hide();
+	if (response.error == true) {
+		return;
+	}
+
+	if (typeof response.data.data === 'undefined') {
+		return;
+	} else if (typeof response.data.data.id === 'undefined') {
+		return;
+	}
+
+	var selectedPaymentId = parseInt(response.data.data.id);
+	var selectedPayment = checkoutPayment.getPaymentById(selectedPaymentId);
+
+	if (typeof selectedPayment === 'object') {
+		checkoutPayment.previousPaymentMethod = checkoutPayment.actualPaymentMethod;
+		checkoutPayment.actualPaymentMethod = selectedPayment;
+
+		if (checkoutPayment.actualPaymentMethod != null) {
+			$(checkoutPayment.paymentFieldSelector).val(checkoutPayment.actualPaymentMethod.id);
+		}
+
+		cart.removeItems();
+		cart.listItems();
+
+		checkout.loadOrderValues();
+
+		if (checkoutPayment.actualPaymentMethod
+			&& checkoutPayment.actualPaymentMethod.id != checkoutPayment.preloadedPaymentMethod
+		) {
+			checkoutPayment.loadPayments(force = false, loadCredit = false);
+		}
+
+		checkoutPayment.paymentChangeListener();
+
+		$(document).trigger('checkout.payment.selected', [checkoutPayment.actualPaymentMethod]);
+	}
+
+	// Handle Delivery Updates
+	address.checkDeliveryUpdate(response);
+}
+
+checkoutPayment.verifyCreditLimitMessage = function() {
+	if (!checkout.order || !'creditLimitmessage' in checkout.order || !checkout.order.creditLimitmessage) {
+		return;
+	}
+
+	ajaxutils.showAlertModal('Aviso!', checkout.order.creditLimitmessage);
+}
+
+checkoutPayment.creditcardNumberListener = function () {
+	$(document).on('keypress keyup blur focusout', checkoutPayment.creditCardNumber, function (e) {
+		$(this).val($(this).val().replace(/[^0-9]/g, ''));
+
+		if (
+			// Allow: backspace, delete, tab, escape, enter and .
+			$.inArray(e.keyCode, [46, 8, 9, 27, 13, 110]) !== -1 ||
+			// Allow: Ctrl+A, Command+A
+			(e.which === 65 && (e.ctrlKey === true || e.metaKey === true)) ||
+			// Allow: home, end, left, right, down, up
+			(e.keyCode >= 35 && e.keyCode <= 40) ||
+			// Allow: Ctrl+V, Command+V
+			((e.which === 118 || e.keyCode === 86) && (e.ctrlKey === true || e.metaKey === true)) ||
+			// Allow: f5
+			e.keyCode === 116
+		) {
+			return;
+		}
+
+		if ((e.which < 48 || e.which > 57) && (e.which < 96 || e.which > 105)) {
+			e.preventDefault();
+		}
+	});
+}
+
+checkoutPayment.paymentChangeListener = function () {
+	$(document).on('checkout.values.loaded', function() {
+		checkoutPayment.loadPaymentTemplate();
+		checkoutPayment.checkDefaultDelivery();
+		checkoutPayment.verifyCreditLimitMessage();
+
+		$(document).off('checkout.values.loaded');
+	});
+}
+
+checkoutPayment.checkDefaultDelivery = function() {
+	if (helper.isEmpty(checkoutPayment.actualPaymentMethod)) {
+		return;
+	}
+
+	if (checkoutPayment.actualPaymentMethod.fretePadrao) {
+		address.reloadDeliveryWithSummary(checkoutPayment.actualPaymentMethod.fretePadrao);
+	} else if (checkoutPayment.previousPaymentMethod && checkoutPayment.previousPaymentMethod.fretePadrao) {
+		if (helper.isEmpty(address.previous.deliveryId)) {
+			return;
+		}
+
+		var previousDeliveryId = +address.previous.deliveryId;
+		var message = 'Sua entrega foi alterada para  <b>{delivery}</b> por ser a forma de entrega selecionada anteriormente <br><br>';
+		message += 'Caso deseje alterar clique em <b>"Alterar forma de entrega"</b><br>';
+
+		address.reloadDeliveryWithSummary(previousDeliveryId, message);
+	}
+}
+
+checkoutPayment.show = function() {
+	if (!helper.isCheckoutPage()){
+		return;
+	}
+
+	checkoutPayment.hideWaitingInfo();
+	$(checkoutPayment.paymentContainerSelector).removeClass('d-none');
+
+	checkoutPayment.loadPayments(false, true);
+	checkoutPayment.checkDefaultDelivery();
+
+	checkoutCoupon.show();
+
+	checkout.stepEvent(4, 'payment-selection');
+	if (checkoutPayment.actualPaymentMethod) {
+		var payment = checkoutPayment.getPaymentById(checkoutPayment.actualPaymentMethod.id);
+
+		$(document).trigger('checkout.payment.selected', [payment]);
+	}
+}
+
+checkoutPayment.hide = function() {
+	if (!helper.isCheckoutPage()){
+		return;
+	}
+
+	checkoutPayment.showWaitingInfo();
+	$(checkoutPayment.paymentContainerSelector).addClass('d-none');
+
+	checkoutCoupon.hide();
+}
+
+checkoutPayment.showWaitingInfo = function() {
+	$(checkoutPayment.waitingInfoSelector).removeClass('d-none');
+}
+
+checkoutPayment.hideWaitingInfo = function() {
+	$(checkoutPayment.waitingInfoSelector).addClass('d-none');
+}
+
+checkoutPayment.isPaymentSelected = function(id) {
+	if (!checkoutPayment.actualPaymentMethod) {
+		return false;
+	}
+
+	if (checkoutPayment.actualPaymentMethod.id != id) {
+		return false;
+	}
+
+	return true;
+}
+
+checkoutPayment.updateInstallments = function() {
+	var updateInstallmentsData = function() {
+		if (checkoutPayment.previousPaymentMethod && 'selectedInstallmentData' in checkoutPayment.previousPaymentMethod) {
+			delete checkoutPayment.previousPaymentMethod.selectedInstallmentData;
+		}
+
+		var selectedInstallmentContent = null;
+
+		if ($('option', checkoutPayment.installmentSelected).length > 0) {
+			selectedInstallmentContent = $('option:selected', checkoutPayment.installmentSelected).text().trim();
+
+			if (!selectedInstallmentContent) {
+				selectedInstallmentContent = $('option', checkoutPayment.installmentSelected).first().text().trim();
+			}
+		}
+
+		if (selectedInstallmentContent) {
+			checkoutPayment.actualPaymentMethod.selectedInstallmentData = selectedInstallmentContent;
+			checkout.loadOrderValues();
+		}
+	}
+
+	$(document).on('payment.installments.loaded', updateInstallmentsData);
+	$(document).on('change', checkoutPayment.installmentSelected, updateInstallmentsData);
+}
+
+$(function() {
+	checkoutPayment.initialize();
+});

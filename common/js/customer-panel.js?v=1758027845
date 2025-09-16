@@ -1,0 +1,1079 @@
+var customerPanel = {};
+
+customerPanel.urlSigep = helper.getBaseUrl() +  '/ajax/sigep';
+customerPanel.urlCdn = '//static.cdnlive.com.br';
+customerPanel.ajaxAnonymizeCustomerDataHandler = helper.getBaseUrl() + '/ajax/anonymizecustomerdatahandler';
+customerPanel.pixTransactionGenerationUrl = helper.getBaseUrl() + '/ajax/transactions/generatenewpixtransaction';
+
+customerPanel.wishlistContainerSelector = '[data-wish-list]';
+customerPanel.dowloadCatalogButtonSelector = '[download-catalog]';
+customerPanel.catalogContainerSelector = '[data-catalog]';
+customerPanel.allowInternationalAddressSelector = '[data-client-can-choose-country]';
+customerPanel.showReceiverDataSelector = '[data-show-receiver-data]';
+customerPanel.customerAddressCountry = '[data-country-address]';
+customerPanel.ajaxUpload = helper.getBaseUrl() + '/ajax/upload.php';
+customerPanel.ajaxOrder = helper.getBaseUrl() + '/ajax/pedido.php';
+customerPanel.urlCdn = '//static.cdnlive.com.br';
+customerPanel.salesmanUrlSectionSelector = '.salesman-url-section';
+customerPanel.salesmanPageUrlSectionSelector = '[salesman-page-url]';
+customerPanel.anonymizeDataButtonSelect = "#anonymize-data";
+customerPanel.reconfirmAnonymizeData = '[reconfirm-anonymize-data]';
+customerPanel.sendRequestAnonymizeData = '[send-request-anonymize-data]';
+proofPaymentUpload.orderSelector = '[data-order]';
+
+customerPanel.initialize = function() {
+	if (!helper.isCustomerPage()) {
+		return;
+	}
+
+	$(document).on("keydown", "form", function(event) { 
+		return event.key != "Enter";
+	});
+
+	customerPanel.changeCustomerForm();
+	customerPanel.changeAddressForm();
+	customerPanel.countrySelectListener();
+	customerPanel.customerSelectedCountry();
+	customerPanel.zipcodeListener();
+	address.noNumberListener('.address-customer-form input[name=\'inumero\']');
+	address.noNumberListener('.address-customer-form input[name=\'anumero\']');
+	customerPanel.wishlist();
+	customerPanel.catalog();
+	customerPanel.downloadCatalog();
+	customerPanel.showCustomerFilters();
+	customerPanel.copyLinkToTransferArea();
+	customerPanel.initializeChosenSelectMultipleEmail();
+	customerPanel.downloadExternalOrderPdfFileEvent();
+	customerPanel.selectCheckboxEvent();
+	customerPanel.showCopySalesmanUrlButton();
+	//customerPanel.startUrlViewers();
+	customerPanel.anonymizeDataButtonEventFirstConfirmation();
+	customerPanel.reconfirmAnonymizeDataEvent();
+	customerPanel.sendRequestAnonymizeDataEvent();
+	customerPanel.handleClickOnAlertTrackingCode();
+	customerPanel.blockCorreiosApiAddressInputEditing();
+	customerPanel.handleClickOnNewPixGenerationButton();
+	customerPanel.getCompanyData();
+}
+
+customerPanel.anonymizeDataHandlerResponse = function(data) {
+	if (data.data.error) {
+		ajaxutils.showAlertModal(conteudo = data.data.errorMessage, null, titulo = 'Erro ao remover o cadastro');
+		return;
+	}
+
+	ajaxutils.showAlertModal(conteudo = data.data.message, null, titulo = 'Seu cadastro foi removido!');
+	setTimeout(function(){
+		helper.redirect(helper.getBaseUrl() + '/cliente/logout');
+	}, 3000);
+}
+
+customerPanel.sendRequestAnonymizeDataEvent = function() {
+	$(document).on('click', customerPanel.sendRequestAnonymizeData, function() {
+		ajax.enqueue(
+			ajax.GET,
+			customerPanel.ajaxAnonymizeCustomerDataHandler,
+			null,
+			callback = 'customerPanel.anonymizeDataHandlerResponse'
+		);
+	});
+}
+
+customerPanel.reconfirmAnonymizeDataEvent = function() {
+	$(document).on('click', customerPanel.reconfirmAnonymizeData, function() {
+		setTimeout(function() {
+			ajaxutils.showCustomModal(ajaxutils.getAskModalHtml(
+				'Reconfirmação: Deseja confirmar a remoção do seu cadastro?',
+				'Está ação é irreversível.',
+				'Sim',
+				'Não',
+				'send-request-anonymize-data',
+				'confirm-anonymize-data-modal'
+			));
+		}, 500);
+	});
+}
+
+customerPanel.anonymizeDataButtonEventFirstConfirmation = function() {
+	$(document).on('click', customerPanel.anonymizeDataButtonSelect, function() {
+		ajaxutils.showCustomModal(ajaxutils.getAskModalHtml(
+			'Deseja REMOVER o seu cadastro?',
+			'Está ação é irreversível.',
+			'Sim',
+			'Não',
+			'reconfirm-anonymize-data',
+			'confirm-anonymize-data-modal'
+		));
+	});
+}
+
+customerPanel.startCopySalesmanUrlEvent = function() {
+	helper.dataCopy(
+		`${customerPanel.salesmanUrlSectionSelector} button`,
+		'.salesman-url-text'
+	);
+}
+
+customerPanel.startUrlViewers = function () {
+	$('[salesman-page-section]').hide();
+	helper.viewUrl('[salesman-page-url]', '[salesman-url-viewer]', '[salesman-page-section]');
+
+	$('[facebook-page-section]').hide();
+	helper.viewUrl('[facebook-link]', '[facebook-url-viewer]', '[facebook-page-section]');
+
+	$('[instagram-page-section]').hide();
+	helper.viewUrl('[instagram-link]', '[instagram-url-viewer]', '[instagram-page-section]');
+
+	$('[whatsapp-page-section]').hide();
+	helper.viewUrl('[whatsapp-link]', '[whatsapp-url-viewer]', '[whatsapp-page-section]');
+}
+
+customerPanel.showCopySalesmanUrlButton = function() {
+	$(customerPanel.salesmanUrlSectionSelector).hide();
+	if ($(customerPanel.salesmanPageUrlSectionSelector).length == 0) {
+		return;
+	}
+
+	if ($(customerPanel.salesmanPageUrlSectionSelector).val()) {
+		$(customerPanel.salesmanPageUrlSectionSelector).prop('disabled', true);
+		$(customerPanel.salesmanUrlSectionSelector).show();
+		customerPanel.startCopySalesmanUrlEvent();
+	}
+}
+
+customerPanel.changeCustomerForm = function() {
+	const cnpjVerification = document.querySelector('#travaverificaocnpj');
+
+	$('.tipopessoa').change(function(){
+		var val = $(this).val();
+
+		switch (val) {
+			case 'fisica':
+				$('#juridica input[type=\'text\'], #juridica select').val('');
+				$('#juridica').hide();
+				$('#fisica').show();
+				$('#cpf').show();
+				$('#estrangeiro').hide();
+				$('#pais').hide();
+				$('#rg').show();
+
+				if (cnpjVerification.value === 's') {
+					customerPanel.enableAddressInputData();
+				}
+				break;
+			case 'juridica':
+				$('#fisica input[type=\'text\'], #fisica select').val('');
+				$('#fisica').hide();
+				$('#juridica').show();
+				
+				if (cnpjVerification.value === 's') {
+					customerPanel.disableAddressInputData();
+				}
+				break;
+			case 'estrangeiro':
+				$('#juridica input[type=\'text\'], #juridica select').val('');
+				$('#fisica input[type=\'text\'], #fisica select').val('');
+				$('#juridica').hide();
+				$('#fisica').show();
+				$('#cpf').hide();
+				$('#estrangeiro').show();
+				$('#pais').show();
+				$('#rg').hide();
+
+				if (cnpjVerification.value === 's') {
+					customerPanel.enableAddressInputData();
+				}
+				break;
+		}
+	});
+
+	if ($(".tipopessoa").val() == 'juridica' && cnpjVerification.value === 's') {
+		customerPanel.disableAddressInputData();
+	}
+}
+
+customerPanel.disableAddressInputData = function() {
+	const addressContainer = document.querySelector('.address-customer-form');
+
+	if (!addressContainer) {
+		return;
+	}
+
+	const addressInputs = addressContainer.querySelectorAll("input");
+
+	if (!addressInputs.length) {
+		return;
+	}
+
+	addressInputs.forEach(item => item.setAttribute('readonly', 'true'));
+	addressContainer.querySelectorAll("select").forEach(item => {
+		item.setAttribute('readonly', 'true');
+		item.style.background = 'lightgray';
+	});
+}
+
+customerPanel.enableAddressInputData = function() {
+	const addressContainer = document.querySelector('.address-customer-form');
+
+	if (!addressContainer) {
+		return;
+	}
+
+	const addressInputs = addressContainer.querySelectorAll("input");
+
+	if (!addressInputs.length) {
+		return;
+	}
+
+	addressInputs.forEach(item => item.removeAttribute('readonly'));
+	addressContainer.querySelectorAll("select").forEach(item => {
+		item.removeAttribute('readonly');
+		item.style.background = 'none';
+	});
+}
+
+customerPanel.getCompanyData = function() {
+	const cnpjVerification = document.querySelector('#travaverificaocnpj');
+
+	if (cnpjVerification.value === 's') {
+		const cnpjInput = document.querySelector('input[name="icnpj"]');
+
+		if (!cnpjInput) {
+			return;
+		}
+
+		const buttonContainer = document.querySelector(".button-get-cnpj-container");
+		buttonContainer.classList.remove('d-none');
+
+		const button = document.querySelector('.button-get-cnpj');
+
+		const companyContainer = document.querySelector('#juridica');
+
+		if (!companyContainer) {
+			return;
+		}
+
+		const companyInputs = companyContainer.querySelectorAll("input");
+		companyInputs.forEach(item => {
+			item.setAttribute('readonly', 'true');
+			item.style.background = 'lightgray';
+		});
+
+		cnpjInput.style.background = 'none';
+		cnpjInput.removeAttribute('readonly');
+
+		button.addEventListener('click', async () => {
+			const cnpj = cnpjInput.value;
+			if (cnpj.length < 18) {
+				alert('Número de caracteres do CNPJ incompleto');
+				return;
+			}
+
+			customerPanel.handleGetCompanyData(cnpj);
+		});
+
+		cnpjInput.addEventListener('keyup', (e) => {
+			const cnpj = e.target.value;
+
+			if (e.key !== 'Enter') {
+				return;
+			}
+
+			if (cnpj.length >= 18) {
+				customerPanel.handleGetCompanyData(cnpj);
+			}
+		});
+	}
+}
+
+customerPanel.getCompanyDataByCnpj = async function(cnpj) {
+	const response = await fetch('//' + window.location.hostname + '/api/getcompanydata', {
+		method: 'POST',
+		headers: {
+			'Content-Type': ' application/json',
+		},
+		body: JSON.stringify({ data: { cnpj: cnpj } }),
+	});
+
+	if (!response.ok && response.status !== 400 && response.status !== 401) {
+		throw new Error(`Não foi possível consultar o seu CNPJ, tente novamente mais tarde.`);
+	}
+
+	const json = await response.json();
+	return json;
+}
+
+customerPanel.handleGetCompanyData = async function(cnpj) {
+	try {
+		loading.show();
+
+		const json = await customerPanel.getCompanyDataByCnpj(cnpj);
+		
+		if (json.error) {
+			alert(json.message);
+			loading.hide();
+			return;
+		}
+
+		const companyData = json?.company;
+		const address = json?.address;
+		const registrations = json?.registrations;
+
+		if (!companyData || !address) {
+			alert('Não foi possível encontrar os dados da empresa com o CNPJ informado');
+			loading.hide();
+			return;
+		}
+
+		const fantasyName = json?.alias ? json?.alias : companyData?.name;
+		document.querySelector('input[name="ifantasia"]').value = fantasyName;
+		document.querySelector('input[name="irazao"]').value = companyData?.name;
+
+		if (registrations?.length) {
+			document.querySelector('input[name="iie"]').value = registrations[0]?.number;
+		} else {
+			document.querySelector('input[name="iisento"]').checked = true;
+		}
+
+		const addressContainer = document.querySelector('.address-customer-form');
+		if (addressContainer) {
+			document.querySelector('input[name="icnpj"]').value = cnpj;
+			document.querySelector('input[name="icep"]').value = address?.zip?.replace(/(\d{5})(\d{3})/, '$1-$2');
+			document.querySelector('input[name="ilogradouro"]').value = address?.street;
+			document.querySelector('input[name="inumero"]').value = address?.number;
+			document.querySelector('input[name="icompl"]').value = address?.details;
+			document.querySelector('input[name="ibairro"]').value = address?.district;
+			document.querySelector('input[name="icidade"]').value = address?.city;
+			document.querySelector('select[name="iestado"]').value = address?.state;
+		}
+
+		loading.hide();
+	} catch (error) {
+		console.error(error);
+		alert(error.message);
+		loading.hide();
+	}
+}
+
+customerPanel.hideReceiverInfo = function() {
+	var showReceiverData = $(customerPanel.showReceiverDataSelector).val() == 's';
+
+	if (!showReceiverData) {
+		customerPanel.changeElementExhibition('.receiverInfo', 'hide');
+	}
+}
+
+customerPanel.showReceiverInfo = function() {
+	customerPanel.changeElementExhibition('.receiverInfo', 'show');
+}
+
+customerPanel.changeAddressForm = function () {
+	var allowInternationalAddress = $(address.allowInternationalAddressSelector).val() == 's';
+	var countrySelect = '#pais';
+
+	if (allowInternationalAddress) {
+		customerPanel.changeElementExhibition('.countryDivSelect', 'show');
+		customerPanel.hideReceiverInfo();
+
+		if ($(countrySelect).find(':selected').val() !== 'BR') {
+			customerPanel.showReceiverInfo();
+			customerPanel.removePhoneMask();
+			customerPanel.removeZipCodeMask();
+			customerPanel.changeElementExhibition('.textEstado', 'show');
+			customerPanel.changeElementExhibition('.estadoSelect', 'hide');
+			customerPanel.changeElementAttribute('.estadoSelect', 'disabled', true);
+		}
+		return;
+	}
+
+	country = $(customerPanel.customerAddressCountry).val();
+	if (!country || country === 'BR') {
+		customerPanel.addPhoneMask();
+		customerPanel.addZipCodeMask();
+	}
+
+	customerPanel.hideReceiverInfo();
+	customerPanel.changeElementExhibition('.countryDivSelect', 'hide');
+	customerPanel.changeElementExhibition('.textEstado', 'hide');
+	customerPanel.changeElementExhibition('.estadoSelect', 'show');
+	customerPanel.changeElementAttribute('.estadoSelect', 'disabled', false);
+}
+
+customerPanel.selectCheckboxEvent = function () {
+	$('.options-date-filter input').on('click', function() {
+		$('.options-date-filter input').prop('checked', false);
+		$(this).prop('checked', true);
+	});
+}
+
+customerPanel.countrySelectListener = function () {
+	var countrySelector = $('#pais');
+
+	countrySelector.on('change', function (e) {
+		if (countrySelector.find(':selected').val() !== 'BR') {
+			customerPanel.showReceiverInfo();
+			customerPanel.removeZipCodeMask();
+			customerPanel.removePhoneMask();
+			customerPanel.changeElementExhibition('.textEstado', 'show');
+			customerPanel.changeElementAttribute('.estadoSelect', 'disabled', true);
+			customerPanel.changeElementExhibition('.estadoSelect', 'hide');
+		} else {
+			customerPanel.hideReceiverInfo();
+			customerPanel.changeElementExhibition('.textEstado', 'hide');
+			customerPanel.changeElementExhibition('.estadoSelect', 'show');
+			customerPanel.changeElementAttribute('.estadoSelect', 'disabled', false);
+			customerPanel.addZipCodeMask();
+			customerPanel.addPhoneMask();
+
+			zipcode = $('input.cep').val();
+			if (helper.isEmpty(zipcode) || zipcode.indexOf('_') >= 0) {
+				return;
+			}
+
+			if (zipcode.length != 9) {
+				return;
+			}
+
+			customerPanel.checkZipCode(zipcode);
+		}
+	})
+}
+
+customerPanel.changeElementExhibition = function (selector, action) {
+	switch (action.toLowerCase()) {
+		case 'hide':
+			$(selector).hide();
+			break;
+		case 'show':
+			$(selector).show();
+			break;
+		default:
+			console.log('invalid action: ' + action + ', ' + selector);
+			break;
+	}
+}
+
+customerPanel.changeElementAttribute = function (selector, action, value) {
+	switch (action.toLowerCase()) {
+		case 'disabled':
+			$(selector).attr(action, value);
+			break;
+		default:
+			console.log('invalid action: ' + action + ', ' + selector);
+			break;
+	}
+}
+
+customerPanel.removeZipCodeMask = function () {
+	$('.cep').unmask();
+}
+
+customerPanel.addZipCodeMask = function () {
+	$('input.cep').mask('99999-999');
+}
+
+customerPanel.addPhoneMask = function () {
+	$("input.phone").mask("(99) 9999-99999");
+}
+
+customerPanel.removePhoneMask = function () {
+	$(".phone").unmask();
+}
+
+customerPanel.customerSelectedCountry = function () {
+	country = $(customerPanel.customerAddressCountry).val();
+	if (!country) {
+		return;
+	}
+
+	$(".address-customer-form select[name='pais']").val(country);
+	if (country === 'BR') {
+		customerPanel.addPhoneMask();
+		customerPanel.addZipCodeMask();
+		customerPanel.hideReceiverInfo();
+		customerPanel.changeElementExhibition('.estadoSelect', 'show');
+		customerPanel.changeElementAttribute('.estadoSelect', 'disabled', false);
+		customerPanel.changeElementExhibition('.textEstado', 'hide');
+	} else {
+		customerPanel.removePhoneMask();
+		customerPanel.removeZipCodeMask();
+		customerPanel.showReceiverInfo();
+		customerPanel.changeElementExhibition('.estadoSelect', 'hide');
+		customerPanel.changeElementAttribute('.estadoSelect', 'disabled', true);
+		customerPanel.changeElementExhibition('.textEstado', 'show');
+	}
+}
+
+customerPanel.handleCopyResponse = function(response) {
+	if (typeof response == 'undefined') {
+		return;
+	}
+	else if (response.error) {
+		paymentChange.showMessage(response.message);
+		return;
+	}
+	else if (typeof response.data == 'undefined' || typeof response.data.data == 'undefined') {
+		return;
+	}
+
+	var _titulo = 'titulo' in response.data.data ? response.data.data.titulo : null;
+	var _conteudo = 'conteudo' in response.data.data ? response.data.data.conteudo : null;
+
+	if (_titulo == null || _conteudo == null) {
+		return;
+	}
+
+	var _botaoCarrinho = '<a href=' + helper.getBaseUrl() + '/compra/carrinho' + '>';
+	_botaoCarrinho += '<button type=\'button\' class=\'btn btn-block btn-primary\'>Ir para o carrinho!</button>';
+	_botaoCarrinho += '</a>';
+
+	ajaxutils.showAlertModal(_conteudo, _botaoCarrinho, _titulo);
+}
+
+customerPanel.handleJadlogTrackingResponse = function(response) {
+	if (typeof response == 'undefined') {
+		return;
+	}
+	else if (response.error) {
+		paymentChange.showMessage(response.message);
+		return;
+	}
+	else if (typeof response.data == 'undefined' || typeof response.data.data == 'undefined') {
+		return;
+	}
+
+	var _titulo = 'titulo' in response.data.data ? response.data.data.titulo : null;
+	var _conteudo = 'conteudo' in response.data.data ? response.data.data.conteudo : null;
+
+	if (_titulo == null || _conteudo == null) {
+		return;
+	}
+
+	ajaxutils.showAlertModal(_conteudo, null, _titulo);
+}
+
+customerPanel.wishlist = function() {
+	if (!$(customerPanel.wishlistContainerSelector).length) {
+		return;
+	}
+
+	$(customerPanel.wishlistContainerSelector).sortable({
+		items: "> tr", // Define que o elemento TR sera o elemento que "se move"
+		axis: "y",
+		forceHelperSize: true,
+		stop: function(event, ui) {
+			var idItem = (ui.item).data('item');
+			var novaPosicao = ui.item.index();
+
+			var itens = $(this).sortable('toArray', { attribute: 'data-item' });
+			var data = {
+				itens: itens
+			}
+			var url = helper.getBaseUrl() + "/ajax/produto.php?act=mudarOrdemListaDesejo";
+
+			loading.show(customerPanel.wishlistContainerSelector);
+			ajax.enqueue(ajax.POST, url, data, 'loading.hide');
+		}
+	});
+}
+
+customerPanel.downloadCatalog = function() {
+	var catalogButton = $(customerPanel.dowloadCatalogButtonSelector);
+
+	$(catalogButton).on('click', function() {
+		produtos = Array.from(document.querySelectorAll('[data-item]:not(.d-none)'));
+		produtos = produtos.reduce(
+			function(prodIds, produto) {
+				produtoId = produto.getAttribute('data-item');
+				valor = produto.getElementsByTagName('input').preco.value;
+				prodIds[produtoId] = valor;
+				return prodIds;
+			}, {}
+		);
+
+		var data = {
+			act: 'exportarcatalogo',
+			id: $(this).attr('data-catalog-id'),
+			produtos: JSON.stringify(produtos)
+		};
+		var url = helper.getBaseUrl() + '/ajax/catalogo.php';
+
+		loading.show();
+		ajax.enqueue(ajax.POST, url, data, 'customerPanel.startCatalogDownload');
+	});
+}
+
+customerPanel.startCatalogDownload = function (response) {
+	if (response.error || !response.data) {
+		ajaxutils.showAlertModal('Houve um erro ao gerar o catálogo de produtos :(');
+		loading.hide();
+		return;
+	}
+
+	var url = 'url' in response.data ? response.data.url : false;
+
+	if (url) {
+		window.open(customerPanel.urlCdn + url + '?forcesave=true&v=' + new Date().getTime(), '_self');
+	} else {
+		ajaxutils.showAlertModal('Houve um erro ao gerar o catálogo de produtos :(');
+	}
+
+	loading.hide();
+}
+
+customerPanel.catalog = function() {
+	if (!$(customerPanel.catalogContainerSelector).length) {
+		return;
+	}
+
+	document.addEventListener("touchmove", customerPanel.touchHandler, true);
+
+	var idcatalogo = $("button[data-catalog-id]").attr("data-catalog-id");
+
+	$(customerPanel.catalogContainerSelector).sortable({
+		handle: ".sort",
+		items: "> tr",
+		axis: "y",
+		stop: function(event, ui) {
+			var idItem = (ui.item).data('item');
+			var novaPosicao = ui.item.index();
+
+			var itens = $(this).sortable('toArray', { attribute: 'data-item' });
+
+			var data = {
+				itens: itens,
+				id: idcatalogo
+			}
+			var url = helper.getBaseUrl() + "/ajax/catalogo.php?act=mudarordemcatalogo";
+
+			loading.show(customerPanel.catalogContainerSelector);
+			ajax.enqueue(ajax.POST, url, data, 'loading.hide');
+		}
+	});
+}
+
+customerPanel.touchHandler = function(event) {
+	var touch = event.changedTouches[0];
+
+	var simulatedEvent = document.createEvent("MouseEvent");
+	simulatedEvent.initMouseEvent(
+		{
+			touchstart: "mousedown",
+			touchmove: "mousemove",
+			touchend: "mouseup"
+		}[event.type],
+		true,
+		true,
+		window,
+		1,
+		touch.screenX,
+		touch.screenY,
+		touch.clientX,
+		touch.clientY,
+		false,
+		false,
+		false,
+		false,
+		0,
+		null
+	);
+
+	touch.target.dispatchEvent(simulatedEvent);
+}
+
+customerPanel.showUpdateCatalogModal = function(data){
+    html = data.data.data.data.html
+    var _header = 'Alterar valor do produto';
+    var _title = '';
+    var _text = html;
+    ajaxutils.showAlertModal(_title, _text, _header, false, true);
+}
+
+customerPanel.updatePrice = function(form) {
+	var data = {
+		produto: form.produto.value,
+		catalogo: form.catalogo.value,
+		preco: form.preco.value
+	}
+	act = form.act.value;
+
+	var url = helper.getBaseUrl() + "/ajax/catalogo.php?act=" + act;
+
+	ajax.enqueue(ajax.POST, url, data, 'customerPanel.updatePriceReturn');
+}
+
+customerPanel.updatePriceReturn = function(response) {
+	if (response.error == true) {
+		ajaxutils.showAlertModal('Houve um erro ao atualizar o preço desse produto :(');
+	}
+
+	$('.alert-modal-content .modal-body').html(response.data.data.data.html);
+}
+
+customerPanel.zipcodeListener = function () {
+	var selector = "input.cep";
+	var event = "keyup input";
+
+	$(document).on(event, selector, function(e) {
+		var zipcode = $(selector).val();
+
+		if (helper.isEmpty(zipcode) || zipcode.indexOf('_') >= 0) {
+			return;
+		}
+
+		if (zipcode.length == 8 && zipcode.match(/^[0-9]+$/)) {
+			$(selector).mask("99999-999");
+		}
+
+		country = $('#pais').find(':selected').val();
+		if (country && country !== 'BR') {
+			return;
+		}
+
+		if (zipcode.length != 9) {
+			return;
+		}
+
+		if (helper.isEmpty(zipcode) || zipcode.indexOf('_') >= 0) {
+			return;
+		}
+
+		customerPanel.checkZipCode(zipcode);
+	});
+}
+
+customerPanel.checkZipCode = function (zipcode) {
+	ajax.enqueue(
+		ajax.GET,
+		customerPanel.urlSigep,
+		{
+			act: 'consultarcep',
+			cep: zipcode
+		},
+		'customerPanel.handleAddressDataByZipcodeInCorreiosService'
+	);
+}
+
+customerPanel.handleAddressDataByZipcodeInCorreiosService = function(data) {
+	let blockAddressEditingInput = $(".address-customer-form input[name='bloquearedicaoendereco']");
+	let blockAddressEditing = blockAddressEditingInput.length && blockAddressEditingInput.val().toLowerCase() == 's';
+
+	if (!data.error
+		&& !data.data.error
+		&& data.data.logradouro
+		&& data.data.cidade
+		&& data.data.estado
+	) {
+		$("#cep").removeClass("error");
+		$("#cep").addClass("valid");
+		$("#icep-error, #acep-error").html("");
+		$("#save-address-btn, #change-address-btn").removeAttr("disabled");
+		customerPanel.showAddressForm();
+
+		let streetInsertionInput = $(".address-customer-form input[name='ilogradouro']");
+		let districtInsertionInput = $(".address-customer-form input[name='ibairro']");
+		let cityInsertionInput = $(".address-customer-form input[name='icidade']");
+		let stateInsertionInput = $(".address-customer-form select[name='iestado']");
+		let streetAlterationInput = $(".address-customer-form input[name='alogradouro']");
+		let districtAlterationInput = $(".address-customer-form input[name='abairro']");
+		let cityAlterationInput = $(".address-customer-form input[name='acidade']");
+		let stateAlterationInput = $(".address-customer-form select[name='aestado']");
+
+		streetInsertionInput.val(data.data.logradouro);
+		districtInsertionInput.val(data.data.bairro);
+		cityInsertionInput.val(data.data.cidade);
+		stateInsertionInput.val(data.data.estado);
+		streetAlterationInput.val(data.data.logradouro);
+		districtAlterationInput.val(data.data.bairro);
+		cityAlterationInput.val(data.data.cidade);
+		stateAlterationInput.val(data.data.estado);
+
+		if (blockAddressEditing) {
+			streetInsertionInput.prop('readonly', true);
+			cityInsertionInput.prop('readonly', true);
+			stateInsertionInput.prop('disabled', true);
+			streetAlterationInput.prop('readonly', true);
+			cityAlterationInput.prop('readonly', true);
+			stateAlterationInput.prop('disabled', true);
+
+			if (data.data.bairro) {
+				districtInsertionInput.prop('readonly', true);
+				districtAlterationInput.prop('readonly', true);
+			}
+
+			blockAddressEditingInput.closest('form').submit(function(event) {
+				stateInsertionInput.prop('disabled', false);
+				stateAlterationInput.prop('disabled', false);
+			});
+		}
+
+		if ($(".address-customer-form input[name='inumero']").length) {
+			$(".address-customer-form input[name='inumero']").focus();
+		} else if($(".address-customer-form input[name='anumero']").length) {
+			$(".address-customer-form input[name='anumero']").focus();
+		}
+	} else if (!data.error && !data.data.error && data.data.message) {
+		$("#cep").removeClass("valid");
+		$("#cep").addClass("error");
+		$("#icep-error, #acep-error").html("Não encontramos seu CEP, digite um CEP válido");
+		$("#save-address-btn, #change-address-btn").attr("disabled", "disabled");
+
+		customerPanel.hideAddressForm();
+	} else {
+		customerPanel.loadAddressDataByZipcodeInViaCepService();
+	}
+}
+
+customerPanel.loadAddressDataByZipcodeInViaCepService = function() {
+	var selector = "input.cep";
+	var zipcode = $(selector).val();
+
+	if (helper.isEmpty(zipcode) || zipcode.indexOf('_') >= 0) {
+		return;
+	}
+
+	$.getJSON("//viacep.com.br/ws/"+ zipcode +"/json/?callback=?", function(data) {
+		if (!("erro" in data)) {
+			$("#cep").removeClass("error");
+			$("#cep").addClass("valid");
+			$("#icep-error, #acep-error").html("");
+			$("#save-address-btn, #change-address-btn").removeAttr("disabled");
+			customerPanel.showAddressForm();
+
+			$(".address-customer-form input[name='ilogradouro']").val(data.logradouro);
+			$(".address-customer-form input[name='ibairro']").val(data.bairro);
+			$(".address-customer-form input[name='icidade']").val(data.localidade);
+			$(".address-customer-form select[name='iestado']").val(data.uf);
+			$(".address-customer-form input[name='alogradouro']").val(data.logradouro);
+			$(".address-customer-form input[name='abairro']").val(data.bairro);
+			$(".address-customer-form input[name='acidade']").val(data.localidade);
+			$(".address-customer-form select[name='aestado']").val(data.uf);
+
+			if ($(".address-customer-form input[name='inumero']").length) {
+				$(".address-customer-form input[name='inumero']").focus();
+			} else if($(".address-customer-form input[name='anumero']").length) {
+				$(".address-customer-form input[name='anumero']").focus();
+			}
+		} else {
+			$("#cep").removeClass("valid");
+			$("#cep").addClass("error");
+			$("#icep-error, #acep-error").html("Não encontramos seu CEP, digite um CEP válido");
+			$("#save-address-btn, #change-address-btn").attr("disabled", "disabled");
+
+			customerPanel.hideAddressForm();
+		}
+	});
+}
+
+customerPanel.hideAddressForm = function () {
+	$(".address-customer-form .address-hidden").not('.zipcode,.zipcode-search').addClass("d-none");
+}
+
+customerPanel.showAddressForm = function () {
+	$(".address-customer-form .address-hidden").not('.zipcode,.zipcode-search').removeClass("d-none");
+}
+
+customerPanel.showCustomerFilters = function () {
+	var trigger = $(".customer-search .filters-title");
+
+	trigger.on("click", function () {
+		$(".customer-search .customer-filters").toggleClass("d-none");
+		$(".customer-search .filters-title .fa-minus").toggleClass("d-none");
+	});
+}
+
+customerPanel.copyLinkToTransferArea = function () {
+	$(document).on('click', '[data-copy-generated-link]', function () {
+		if (!$('[name=customerlink]').val()) {
+			alert('Link indisponivel');
+			return false;
+		}
+
+		$('[name=customerlink]').select();
+		document.execCommand('copy');
+	});
+}
+
+customerPanel.initializeChosenSelectMultipleEmail = function() {
+	$("select.chosen-select-emails-receb").chosen({
+		no_results_text: "Ops, nenhum e-mail encontrado. Pressione enter para adicionar o e-mail ",
+		placeholder_text_multiple: "Adicione e-mails aqui. ex: exemplo@exemplo.com.br",
+		placeholder_text_single: "Adicione um e-mail",
+		display_selected_options: false,
+		allow_single_deselect: true,
+		disable_search_multiple: true
+	});
+}
+
+customerPanel.downloadResumePdf = function(response) {
+	loading.hide();
+
+	if (!response || !response.data) {
+		ajaxutils.showAlertModal('Houve um erro ao gerar o arquivo :(');
+		return;
+	}
+	url = response.data.url;
+
+	if (url) {
+		window.location = customerPanel.urlCdn + url + '?forcesave=true&v=' + new Date().getTime();
+		return;
+	}
+}
+
+customerPanel.getOrderId = function() {
+	let id = parseInt($(customerPanel.orderSelector).val());
+
+	if (!id || id <= 0) {
+		url_string = window.location.href;
+		url = new URL(url_string);
+		id = url.searchParams.get('id');
+	}
+
+	return id;
+}
+
+customerPanel.downloadExternalNfeFile = function(url, format) {
+	loading.show();
+
+	let id = proofPaymentUpload.getOrderId();
+	let queryOrderId = `&idped=${id}`;
+
+	data = {
+		url: url,
+		format: format,
+		tipo: 'upload'
+	};
+
+	ajax.enqueue(ajax.POST, `${customerPanel.ajaxUpload}?act=gerarUploadNotaFiscal${queryOrderId}`, data, 'customerPanel.downloadResumePdf');
+}
+
+customerPanel.downloadExternalOrderPdfFile = function() {
+	loading.show();
+
+	let id = proofPaymentUpload.getOrderId();
+	let queryOrderId = `&idped=${id}`;
+
+	ajax.enqueue(ajax.POST, `${customerPanel.ajaxOrder}?act=imprimirpedido${queryOrderId}`, data = {}, 'customerPanel.downloadResumePdf');
+}
+
+customerPanel.downloadExternalOrderPdfFileEvent = function () {
+	$(document).on('click', '[download-order-button]', function () {
+		customerPanel.downloadExternalOrderPdfFile();
+	});
+}
+
+customerPanel.handleClickOnAlertTrackingCode = function () {
+	var alertTrackingCode = $('span.alert-tracking-code');
+
+	if (!alertTrackingCode.length) {
+		return;
+	}
+
+	var alertTrackingCodeParent = alertTrackingCode.parent();
+
+	alertTrackingCodeParent.removeClass('alert');
+
+	$(document).on('click', '#order-status-alert-close-button', function () {
+		alertTrackingCodeParent.addClass('d-none');
+		alertTrackingCodeParent.removeClass('d-block');
+	});
+
+	$(document).on('click', 'span.alert-tracking-code', function () {
+		var deliveryTrackingButton = $('#delivery-tracking-button');
+
+		deliveryTrackingButton.click();
+	});
+}
+
+customerPanel.blockCorreiosApiAddressInputEditing = function () {
+	let blockAddressEditingInput = $(".address-customer-form input[name='bloquearedicaoendereco']");
+	let blockAddressEditing = blockAddressEditingInput.length && blockAddressEditingInput.val().toLowerCase() == 's';
+
+	if (!blockAddressEditing) {
+		return;
+	}
+
+	let streetInsertionInput = $(".address-customer-form input[name='ilogradouro']");
+	let districtInsertionInput = $(".address-customer-form input[name='ibairro']");
+	let cityInsertionInput = $(".address-customer-form input[name='icidade']");
+	let stateInsertionInput = $(".address-customer-form select[name='iestado']");
+	let streetAlterationInput = $(".address-customer-form input[name='alogradouro']");
+	let districtAlterationInput = $(".address-customer-form input[name='abairro']");
+	let cityAlterationInput = $(".address-customer-form input[name='acidade']");
+	let stateAlterationInput = $(".address-customer-form select[name='aestado']");
+
+	if (streetInsertionInput.length && streetInsertionInput.val()) {
+		streetInsertionInput.prop('readonly', true);
+	}
+
+	if (districtInsertionInput.length && districtInsertionInput.val()) {
+		districtInsertionInput.prop('readonly', true);
+	}
+
+	if (cityInsertionInput.length && cityInsertionInput.val()) {
+		cityInsertionInput.prop('readonly', true);
+	}
+
+	if (stateInsertionInput.length && stateInsertionInput.val()) {
+		stateInsertionInput.prop('disabled', true);
+
+		blockAddressEditingInput.closest('form').submit(function(event) {
+			stateInsertionInput.prop('disabled', false);
+		});
+	}
+
+	if (streetAlterationInput.length && streetAlterationInput.val()) {
+		streetAlterationInput.prop('readonly', true);
+	}
+
+	if (districtAlterationInput.length && districtAlterationInput.val()) {
+		districtAlterationInput.prop('readonly', true);
+	}
+
+	if (cityAlterationInput.length && cityAlterationInput.val()) {
+		cityAlterationInput.prop('readonly', true);
+	}
+
+	if (stateAlterationInput.length && stateAlterationInput.val()) {
+		stateAlterationInput.prop('disabled', true);
+
+		blockAddressEditingInput.closest('form').submit(function(event) {
+			stateAlterationInput.prop('disabled', false);
+		});
+	}
+}
+
+customerPanel.handleClickOnNewPixGenerationButton = function () {
+	let orderId = $('[data-order]').val();
+	let newPixGenerationButtonSelector = '#cancelled-pix-transaction-summary-container #generate-new-pix-button';
+
+	$(document).on('click', newPixGenerationButtonSelector, function () {
+		let data = {
+			orderId: orderId
+		};
+
+		loading.show();
+
+		ajax.enqueue(
+			ajax.POST,
+			customerPanel.pixTransactionGenerationUrl,
+			data,
+			'customerPanel.handlePixTransactionGeneratorResponse'
+		);
+	});
+}
+
+customerPanel.handlePixTransactionGeneratorResponse = function (response) {
+	if (response.error || !response.data.data.success) {
+		ajaxutils.showAlertModal('Houve um erro ao gerar o PIX :(');
+		loading.hide();
+		return;
+	}
+
+	loading.hide();
+	window.location.reload();
+}
+
+$(function() {
+	customerPanel.initialize();
+});

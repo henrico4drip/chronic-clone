@@ -1,0 +1,518 @@
+var pickupservices = {};
+
+//Urls
+var urlCliqueRetire = helper.getBaseUrl() +  '/ajax/cliqueretire';
+var urlLocker = helper.getBaseUrl() +  '/ajax/lockers';
+
+//Contants
+const LOCKER_ADDRESS_TYPE = 2;
+const CLIQUERETIRE_ADDRESS_TYPE = 3;
+const LOCKER_ID = 'locker';
+const CLIQUERETIRE_ID = 'cliqueretire';
+
+//Seletores
+pickupservices.itemsContainerSelector = '[data-items-container]';
+pickupservices.listItemsContainerSelector = '[data-items-list-container]';
+pickupservices.findItemsContainerSelector = '[data-pickup-services-find-items]';
+pickupservices.notFoundItemsContainerSelector = '[data-items-not-found-container]';
+pickupservices.findItemsErrorSelector =  '[data-find-items-error]';
+pickupservices.listItemsSelector = '[data-items-list]';
+pickupservices.selectItemButtonSelector = '[data-pickup-service-select-item]';
+pickupservices.formSelector = '[data-form-pickup-service]';
+pickupservices.pickupDeliveryItems = "[name='pickup-delivery-items']";
+pickupservices.deliverySelectedSelector = 'input[name="delivery"]:checked';
+pickupservices.deliveryAtributeName = 'data-pickup-service-id';
+pickupservices.showQrCodeLockerButtonSelector = '[data-show-qrcode-locker]';
+pickupservices.deliveryServiceIdSelector = 'input[name=ifreteServico]';
+
+pickupservices.selectedAddress = [];
+pickupservices.loadingServiceDelivery = false;
+
+//Método genéricos
+pickupservices.itemsContainerShow = function() {
+    $(pickupservices.notFoundItemsContainerSelector).hide()
+    pickupservices.hideErrorsOnItemsSelectors();
+    $(pickupservices.listItemsContainerSelector).hide();
+    $(pickupservices.itemsContainerSelector).show();
+}
+
+pickupservices.showErrorsOnItemsSelectors = function(errors) {
+    $(pickupservices.listItemsContainerSelector).hide();
+    $(pickupservices.notFoundItemsContainerSelector).hide()
+    $(pickupservices.findItemsErrorSelector).html(errors);
+    $(pickupservices.itemsContainerSelector).show();
+    $(pickupservices.findItemsErrorSelector).show();
+}
+
+pickupservices.hideErrorsOnItemsSelectors = function() {
+    $(pickupservices.findItemsErrorSelector).html('');
+    $(pickupservices.findItemsErrorSelector).hide();
+}
+
+pickupservices.zipCodeEvent = function() {
+    var selector = ".zipcode-form-pickupservices input";
+    var event = "keyup";
+
+    $(document).on(event, selector, function(e) {
+        if (!validator.isZipcodeFormValid()) {
+            return;
+        }
+
+        var zipcode = $(selector).val();
+        if (zipcode.length != 9) {
+            return;
+        }
+
+        if (helper.isEmpty(zipcode) || zipcode.indexOf('_') >= 0) {
+            return;
+        }
+
+        pickupservices.itemsContainerShow();
+
+        if (pickupservices.isLocker()) {
+            pickupservices.findLockers(zipcode);
+        } else if (pickupservices.isCliqueRetire()) {
+            pickupservices.findCliqueRetireAgencies(zipcode);
+        }
+    });
+}
+
+pickupservices.isModal = function() {
+    return $(pickupservices.formSelector).is(':visible');
+}
+
+pickupservices.isLocker = function() {
+    return pickupservices.isModal() ?
+        $(pickupservices.findItemsContainerSelector).hasClass(LOCKER_ID) :
+        $(pickupservices.deliverySelectedSelector).attr(pickupservices.deliveryAtributeName) == LOCKER_ID;
+}
+
+pickupservices.isCliqueRetire = function() {
+    return pickupservices.isModal() ?
+        $(pickupservices.findItemsContainerSelector).hasClass(CLIQUERETIRE_ID) :
+        $(pickupservices.deliverySelectedSelector).attr(pickupservices.deliveryAtributeName) == CLIQUERETIRE_ID;
+}
+
+pickupservices.selectItemEvent = function() {
+    var selector = pickupservices.selectItemButtonSelector;
+    var event = 'click';
+
+    $(document).on(event, selector, function(e) {
+        e.preventDefault();
+        
+        if (!$('[name=pickup-service-item]:checked').val()) {
+            alert('Selecione uma opção para continuar.');
+            return;
+        }
+
+        loading.show(pickupservices.listItemsContainerSelector);
+        data = pickupservices.createAddressObject();
+
+        checkoutSetup.createAddress(data, 'pickupservices.handleCreateAddress');
+    });
+}
+
+pickupservices.createAddressObject = function() {
+    var id = $('[name=pickup-service-item]:checked').val();
+    var replaceString = 'ITEMNAME';
+    var selector = `[name=item-${id}-${replaceString}]`; 
+
+    var data = {
+        act : "cadastrar",
+        zipcode: $(selector.replace(replaceString, 'zipcode')).html(),
+        title: $(selector.replace(replaceString, 'title')).html(),
+        street: $(selector.replace(replaceString, 'street')).html(),
+        number: $(selector.replace(replaceString, 'number')).html(),
+        complement: $(selector.replace(replaceString, 'complement')).html(),
+        neighborhood: $(selector.replace(replaceString, 'neighborhood')).html(),
+        city: $(selector.replace(replaceString, 'city')).html(),
+        state: $(selector.replace(replaceString, 'state')).html()
+    }
+
+    if (pickupservices.isLocker()) {
+        data.locker = true;
+        data.nomeDestinatario = $('[name=lockerReceiverName]').val();
+        data.sobrenomeDestinatario = $('[name=lockerReceiverLastName]').val();
+        data.telefoneDestinatario = $('[name=lockerReceiverPhone]').val();
+        data.cpfDestinatario =  $('[name=lockerReceiverCpf]').val();
+    } else {
+        data.cliqueretire = true;
+    }
+
+    data.country = 'BR';
+    return data;
+}
+
+pickupservices.loadDeliveryAddress = function(addressId) {
+    data = {
+        act : 'carregarEndereco',
+        addressId: addressId
+    }
+
+    ajax.enqueue(ajax.POST, urlAddress, data, 'pickupservices.handleLoadDeliveryAdress');
+}
+
+pickupservices.handleLoadDeliveryAdress = function(response) {
+    if (!response || response.error || !response.data.data) {
+        return;
+    }
+
+    var address = response.data.data;
+    var tipo = 'comum';
+    data = {
+        id : address['id'],
+        zipcode : address['cep'],
+        title : address['titulo'],
+        street : address['logradouro'],
+        number : address['numero'],
+        complement : address['compl'],
+        neighborhood : address['bairro'],
+        city : address['cidade'],
+        state : address['estado'],
+        country : 'BR',
+        nomeDestinatario : address['nomeDestinatario'],
+        sobrenomeDestinatario : address['sobrenomeDestinatario'],
+        telefoneDestinatario : address['telefoneDestinatario']
+    }
+
+    if (address['tipo'] == LOCKER_ADDRESS_TYPE) {
+        data.locker = true;
+        tipo = LOCKER_ID;
+    } else if (address['tipo'] == CLIQUERETIRE_ADDRESS_TYPE) {
+        data.cliqueretire = true;
+        tipo = CLIQUERETIRE_ID;
+    }
+
+    if (tipo == 'comum') {
+        return;
+    }
+
+    pickupservices.setSelectedAddress(data, tipo);
+    $(pickupservices.deliveryServiceIdSelector).val(tipo);
+    pickupservices.calculateDelivery(tipo);
+}
+
+pickupservices.setSelectedAddress = function(address, serviceId = null) {
+    serviceId = serviceId ? serviceId : pickupservices.getServiceId();
+    pickupservices.selectedAddress[serviceId] = address;
+}
+
+pickupservices.getSelectedAddressId = function(serviceId) {
+    var completeAddress = pickupservices.getSelectedAddress(serviceId);
+    return completeAddress ? completeAddress.id : 0;
+}
+
+pickupservices.getSelectedAddress = function(serviceId = null) {
+    if (!serviceId) {
+        serviceId = pickupservices.getServiceId();
+    }
+
+    if (!serviceId) {
+        return false;
+    }
+
+    return pickupservices.selectedAddress[serviceId];
+}
+
+pickupservices.handleCreateAddress = function (response) {
+    if(response.error || !response.data || !response.data.data || !response.data.data.id) {
+        pickupservices.showErrorsOnItemsSelectors(response.message);
+        return;
+    }
+
+    serviceId = pickupservices.getServiceId();
+
+    var address = pickupservices.createAddressObject();
+    address.id = response.data.data.id;
+    pickupservices.setSelectedAddress(address);
+    pickupservices.hideModal();
+    pickupservices.loadingServiceDelivery = true;
+    pickupservices.calculateDelivery(serviceId);
+}
+
+pickupservices.hideModal = function() {
+    $('#alert-modal').modal('toggle');
+}
+
+pickupservices.calculateDelivery = function(serviceId) {
+    $(pickupservices.pickupDeliveryItems).show();
+    loading.show(pickupservices.pickupDeliveryItems);
+
+    var selectedAddress = pickupservices.getSelectedAddressId(serviceId);
+    if (!selectedAddress) {
+        ajaxutils.showAlertModal('C&#225;lculo de frete', 'Não foi possível calcular frete para este endereço.', '', null, true);
+        pickupservices.resetServicesState();
+        pickupservices.loadingServiceDelivery = false;
+        return;
+    }
+
+    data = {
+        act : 'listar',
+        endereco : selectedAddress,
+        group: false,
+        pickupService : true,
+        serviceId: serviceId
+    }
+
+    checkoutSetup.ajaxCheckoutCache(ajax.POST, urlDelivery, data, 'pickupservices.handleCalculatedDelivery', 'listarFretes');
+}
+
+pickupservices.handleCalculatedDelivery = function(response) {
+    loading.hide();
+    if (response.error || !response.data.data.length) {
+        var message = response.message ? response.message : null;
+        address.showFetchErrorDeliveriesMessage(message);
+        pickupservices.resetServicesState();
+        pickupservices.loadingServiceDelivery = false;
+        return;
+    }
+
+    var availableDeliveries = response.data.data;
+    var serviceId = '';
+    deliveries = [];
+    $.each(availableDeliveries, function(key, value) {
+        if (value.disponivel) {
+            serviceId = value.serviceId;
+            var delivery = address.formatDelivery(value);
+            deliveries.push(delivery);
+
+            if (!address.getDeliveryById(delivery.id)) {
+                address.deliveries.push(delivery);
+            }
+        }
+    });
+
+    if (helper.isEmpty(deliveries)) {
+        address.showEmptyDeliveriesMessage();
+        return;
+    }
+
+    element = `[data-pickup-${serviceId}]`;
+    $(element).empty();
+
+    $.each(deliveries, function(key, value) {
+        var tplData = address.getDeliveryForTemplate(value);
+        tplData.delivery.pickupServiceId = serviceId;
+        var tpl = template.getTemplate('frete/checkoutlistafrete', tplData);
+        $(element).append(tpl);
+    });
+
+    var selectedDelivery = address.getSelectedDelivery();
+
+    if (selectedDelivery && serviceId && !pickupservices.loadingServiceDelivery) {
+        pickupservices.selectDelivery = false;
+        var selector = `input[value=${selectedDelivery}-${serviceId}]`;
+        $('input[name=delivery]').prop("checked", false);
+        $(selector).prop("checked", true);
+        $(selector).click();
+        var delivery = address.getDeliveryById(selectedDelivery);
+        $(document).trigger('checkout.delivery.selected', [delivery]);
+        address.completeAddress();
+    }
+
+    pickupservices.loadingServiceDelivery = false;
+}
+
+pickupservices.isPickupServiceDeliverySelected = function () {
+    return $(pickupservices.deliverySelectedSelector).attr(pickupservices.deliveryAtributeName) != '';
+}
+
+pickupservices.getServiceId = function() {
+    if (pickupservices.isLocker()) {
+        return LOCKER_ID;
+    } else if (pickupservices.isCliqueRetire()) {
+        return CLIQUERETIRE_ID;
+    } else {
+        return '';
+    }
+}
+
+pickupservices.getServiceName = function() {
+    if (pickupservices.isLocker()) {
+        return 'Locker';
+    } else if (pickupservices.isCliqueRetire()) {
+        return 'Clique e Retire';
+    }
+}
+
+pickupservices.resetServicesState = function() {
+    var element = ".delivery-options-form";
+
+    $(pickupservices.deliveryServiceIdSelector).val('');
+    pickupservices.selectedAddress = [];
+    $.each(address.deliveries, function(key, value) {
+        if (value.id == LOCKER_ID || value.id == CLIQUERETIRE_ID) {
+            var tplData = {
+                id: value.id,
+                name: value.nome
+            };
+
+            var tpl = template.getTemplate('frete/checkoutlistaretiradacorreios', tplData);
+            $(`[delivery-name-value=${value.id}]`).remove();
+            $(element).append(tpl);
+        }
+    });
+}
+
+//Método clique e retire
+pickupservices.findCliqueRetireAgencies = function(zipcode) {
+    var data = {
+        zipcode: zipcode
+    };
+    var urlRequest = urlCliqueRetire + '/list';
+
+    pickupservices.itemsContainerShow();
+    loading.show(pickupservices.itemsContainerSelector);
+    checkoutSetup.ajaxCheckoutCache(ajax.GET, urlRequest, data, 'pickupservices.fillCliqueRetireAgencies');
+}
+
+pickupservices.fillCliqueRetireAgencies = function(response) {
+    loading.hide();
+    $(pickupservices.listItemsSelector).empty();
+
+    if (response.error || !response.data.data.data) {
+        pickupservices.showErrorsOnItemsSelectors('Ocorreu um erro ao buscar as agências. Por favor tente novamente');
+        return;
+    }
+
+    var agencies = response.data.data.data;
+
+    if (!agencies.length) {
+        pickupservices.itemsContainerShow();
+        $(pickupservices.notFoundItemsContainerSelector).show();
+        return;
+    }
+
+    pickupservices.itemsContainerShow();
+    $(pickupservices.listItemsContainerSelector).show();
+
+    $.each(agencies, function(key, value) {
+        var tplData = pickupservices.getAgenciesForTemplate(value);
+        var tpl = template.getTemplate('endereco/checkoutitemlistacliqueretire', tplData);
+        $(pickupservices.listItemsSelector).append(tpl);
+	});
+}
+
+pickupservices.getAgenciesForTemplate = function(data) {
+    var agenciesInst = {
+        agencie: {
+            id: data['id'],
+            zipcode: data['zipCode'],
+            title: data['name'],
+            street: data['address'],
+            number: data['addressNumber'],
+            neighborhood: data['district'],
+            city: data['city'],
+            state: data['uf'],
+            complement: data['complement']
+        }
+    };
+
+    return agenciesInst;
+}
+
+//Métodos locker
+pickupservices.findLockers = function(zipcode) {
+    var data = {
+        zipcode: zipcode
+    };
+    var urlRequest = urlLocker + '/list';
+
+    pickupservices.itemsContainerShow();
+    loading.show(pickupservices.itemsContainerSelector);
+    checkoutSetup.ajaxCheckoutCache(ajax.GET, urlRequest, data, 'pickupservices.fillLockers');
+}
+
+pickupservices.fillLockers = function(response) {
+    loading.hide();
+    $(pickupservices.listItemsSelector).empty();
+
+    if (response.error || !response.data || !response.data.data || !response.data.data.length) {
+        $(pickupservices.listItemsContainerSelector).hide();
+        $(pickupservices.notFoundItemsContainerSelector).show();
+        return;
+    }
+
+    $(pickupservices.listItemsContainerSelector).show();
+    responseLockers = response.data.data;
+
+    $.each(responseLockers, function(key, value) {
+        var tplData = pickupservices.getLockersForTemplate(value);
+        var tpl = template.getTemplate('endereco/checkoutitemlistalockers', tplData);
+        $(pickupservices.listItemsSelector).append(tpl);
+    });
+}
+
+pickupservices.getLockersForTemplate = function(data) {
+    var weekDays = " - ";
+    var saturday = " - ";
+    var sunday = " - ";
+
+    if (data['startTimeWeekDays'] && data['endTimeWeekDays']) {
+        weekDays = data['startTimeWeekDays'] + ' às ' + data['endTimeWeekDays'];
+    }
+
+    if (data['startTimeSaturday'] && data['endTimeSaturday']) {
+        saturday = data['startTimeSaturday'] + ' às ' + data['endTimeSaturday'];
+    }
+
+    if (data['startTimeSunday'] && data['endTimeSunday']) {
+        sunday = data['startTimeSunday'] + ' às ' + data['endTimeSunday'];
+    }
+
+    var lockerInst = {
+        locker: {
+            id: data['zipCode'],
+            zipcode: data['zipCode'],
+            title: data['name'],
+            street: data['street'],
+            number: data['number'],
+            neighborhood: data['neighborhood'],
+            city: data['city'],
+            state: data['state'],
+            weekDays: weekDays,
+            saturday: saturday,
+            sunday: sunday,
+        }
+    };
+
+    return lockerInst;
+}
+
+pickupservices.showQrCodeLockerModalEvent= function() {
+    $(document).on('click', pickupservices.showQrCodeLockerButtonSelector, function(e) {
+        var zipcode = $('[data-qrcode-locker-zipcode]').val();
+        var objectcode = $('[data-qrcode-locker-objectcode]').val();
+
+        var data = {
+            zipcode: zipcode,
+            objectcode: objectcode
+        };
+
+        var urlRequest = urlLocker + '/qrcode';
+
+        checkoutSetup.ajaxCheckoutCache(ajax.GET, urlRequest, data, 'pickupservices.showQrCodeLockerModal');
+    });
+}
+
+pickupservices.showQrCodeLockerModal = function(response) {
+    if (response.error || !response.data || !response.data.data) {
+        ajaxutils.showAlertModal(null, "Não foi possível consultar os dados nos correios.", 'QrCode Locker', true, true);
+        return;
+    }
+
+    var data = 	{
+        locker: {
+            qrCode: response.data.data['qrCode']
+        }
+    };
+
+    var modalAddressTemplate = template.getTemplate('entrega/modalqrcodelocker', data);
+    ajaxutils.showAlertModal(null, modalAddressTemplate, 'QrCode Locker', true, true);
+}
+
+$(function () {
+    pickupservices.zipCodeEvent();
+    pickupservices.selectItemEvent();
+    pickupservices.showQrCodeLockerModalEvent();
+});

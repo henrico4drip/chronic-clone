@@ -1,0 +1,1043 @@
+/**
+ * Eventos do checkout:
+ *
+ * ----- Exemplo de utilização -----
+ *
+ *	 $(document).on('checkout.step', function (e, step, stepName) {
+ *		console.warn('EVENTO DO STEP');
+ *		console.info('Step: ', step);
+ *		console.info('Step name: ', stepName);
+ *	})
+ *
+ * ----- Eventos Gerais -----
+ *
+ * 'checkout.selections.loading' - Inicio do carregamento dos valores selecionados:
+ * Evento disparado quando se inicia o carregamento dos valores selecionados 
+ *
+ * 'checkout.selections.loaded' - Carregamento dos valores selecionados completo:
+ * Evento disparado quando o carregamento dos valores selecionados é completado
+ * @param: selectedValues Object
+ *
+ * 'template.loading' - Inicio do carregamento dos templates:
+ * Evento disparado quando se inicia o carregamento dos templates 
+ *
+ * 'template.loaded' - Carregamento dos templates completo:
+ * Evento disparado quando o carregamento dos templates é completado
+ *
+ * 'checkout.step' - Trocas de step realizado:
+ * Evento disparado quando troca de step
+ * @param: step Number
+ * @param: stepName String
+ *
+ * 'checkout.login' - Login Realizado:
+ * Evento disparado ao cliente finalizar o login
+ * @param: type String
+ *
+ * 'checkout.values.loading' - Início do carregamento de valores (Resumo do pagamento)
+ * Evento disparado quando dá-se o início do carregamento de valores do pedido
+ *
+ * 'checkout.values.loaded' - Final do carregamento de valores (Resumo do pagamento)
+ * Evento disparado quando se encerra o carregamento de valores do pedido
+ *
+ * ----- Eventos sobre Clientes -----
+ *
+ * 'checkout.customer.registered' - Registro de novo cliente
+ * Evento disparado ao registrar um novo cliente
+ *
+ * 'checkout.customer.data.loaded' - Carregamento dos dados do cliente
+ * Evento disparado ao carregar os dados do cliente
+ * @param: customer Object
+ *
+ * 'checkout.customer.data.edited' - Edição dos dados do cliente
+ * Evento disparado ao editar os dados do cliente
+ * @param: customer Object
+ *
+ * ----- Eventos sobre endereços -----
+ *
+ * 'checkout.address.created' - Criação de endereço:
+ * Evento disparado ao cliente criar um endereço
+ * @param: newAddressId Number
+ *
+ * 'checkout.addresses.loaded' - Carregamento de endereços:
+ * Evento disparado ao carregar os endereços do cliente logado(normal/guest/criado)
+ * @param: customerAddresses Array<Object>
+ *
+ * 'checkout.address.selected' - Seleção de endereço:
+ * Evento disparado ao cliente selecionar um endereço
+ * @param: addressId Number
+ *
+ * ----- Eventos sobre Cupom -----
+ *
+ * 'checkout.coupon.submitted' - Cupom Submetido:
+ * Evento disparado ao submeter o cupom
+ *
+ * 'checkout.coupon.applied' - Cupom Aplicado
+ * Evento disparado ao aplicar o cupom
+ * @param: couponReference String
+ *
+ * 'checkout.coupon.removed' - Cupom Removido
+ * Evento disparado ao remover o cupom
+ *
+ * ----- Eventos sobre Formas de pagamento -----
+ *
+ * 'checkout.payments.loaded' - Carregamento das formas de pagamento
+ * Evento disparado ao carregar as formas de pagamentos disponíveis
+ * @param: paymentMethods Array<Object>
+ *
+ * 'checkout.payment.selected' - Seleção de forma de pagamento
+ * Evento disparado ao selecionar uma forma de pagamento
+ * @param: selectedPayment Object
+ * 
+ * 'payment.installments.loaded' - Parcelas carregadas
+ * Evento disparado ao carregar as parcelas de uma forma de pagamento selecionada
+ *
+ * ----- Eventos sobre Formas de envio -----
+ *
+ * 'checkout.deliveries.loaded' - Carregamento das formas de envio:
+ * Evento carregar todas as formas de envio disponíveis para o endereço selecionado
+ * @param: deliveries Array<Object>
+ *
+ * 'checkout.delivery.selected' - Seleção de forma de envio:
+ * Evento disparado ao cliente selecionar uma forma de envio
+ * @param: delivery Object
+ *
+ * 'checkout.deliveries.cleared' - Limpeza de fretes calculados:
+ * Evento disparado limpar e ocultar os fretes calculados
+ *
+ */
+
+//Métodos de pagamento que aceitam endereço de cobrança internacional
+const paymentsWithValidInternationalAddress = ["15", "18"];
+
+var transactionUnauthorized = 7;
+var transactionCanceled = 3;
+
+// Status de transações negadas
+const unauthorizedTransactionStatus = [transactionUnauthorized, transactionCanceled];
+
+var checkout = {};
+
+checkout.config = {};
+
+//Resposta da requisição de valores
+checkout.orderValuesLoadedResponse;
+
+var urlLogin = helper.getBaseUrl() + '/ajax/cliente/login.php';
+var urlOrder = helper.getBaseUrl() + '/ajax/checkout/pedido.php';
+var ajaxOrder = helper.getBaseUrl() + '/ajax/checkout/order.php';
+
+var valuesListSelector = '.values-list';
+var showFreeDelivery = false;
+var negotiableFreight = false;
+var showFreeProducts = false;
+checkout.order = new Object();
+checkout.submiting = false;
+checkout.recaptchaIsValid = false;
+checkout.loginType = 'guest';
+
+var orderFreeValuesSelector = '[data-order-free-values]';
+var summaryOrderModalSelector = '[data-summary-order-modal]';
+var submitButtonOrderSummaryModalSelector = '[data-order-summary-modal-data-checkout-submit]';
+var orderIdSelector = '[data-order-id]';
+var giftPackageModalDataSelector = '[data-giftpackage-modal-data]';
+
+// Timeout para input de recado
+var messageTimer = '';
+checkout.siteKeyInvisibleRecaptcha = '6LeTeLsZAAAAAFSSwLkcOf-rzeOCzqHmyZ_tgGHO';
+
+// Inicializa o checkout verificando se há um cliente logado 
+checkout.initialize = function() {
+	if (!helper.isCheckoutPage()) {
+		return;
+	}
+
+	$(document).on('templates.loaded', function() {
+		if ($("#useinvisiblerecaptcha").val() != 'true') {
+			checkout.verifyLogin();
+		} else {
+			checkout.sendInvisibleRecaptchaValidation('checkout.validateInvisibleRecaptcha');
+		}
+
+		checkout.stepEvent(1, 'login');
+		checkout.loadOrderValues();
+		checkout.loadSelectedValues();
+		checkout.submitButtonEvent();
+		checkout.submitButtonEventOrderSummaryModal();
+		checkout.orderMessageListener();
+		checkout.saveOrderButtonEvent();
+		checkout.stepGA4Event(0, 'begin_checkout');
+	});
+}
+
+checkout.sendInvisibleRecaptchaValidation = function(callback) {
+	var selector = ".validating-email button";
+	var event = "click";
+	var email = $(checkoutcustomer.emailInput).val();
+
+	grecaptcha.ready(function() {
+		grecaptcha.execute(
+			checkout.siteKeyInvisibleRecaptcha,
+			{
+				action: 'submit',
+			}
+		).then(function(token) {
+			var data = { 
+				act: 'validarRecaptcha',
+				token: token,
+				email: email
+			};
+
+			checkoutSetup.ajaxCheckoutCache(ajax.POST, ajaxCustomer, data, callback, null, true, false);
+		}).catch(function(error) {
+			grecaptcha.reset();
+			ajaxutils.showAlertModal("", "Não foi possível obter os dados do seu email.", "Recarregue a página e tente novamente.");
+			return;
+		});
+	});
+}
+
+checkout.validateInvisibleRecaptcha = function(response) {
+	if (!response.data || !response.data.data) {
+		return;
+	}
+
+	checkout.verifyLogin();
+}
+
+checkout.verifyLogin = function() {
+	var data = { 
+		act: "verificarlogado"
+	};
+
+	loading.show();
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlLogin, data, 'checkout.checkLogin');
+}
+
+//Verifica se o método de pagamento aceita o endereço de cobrança internacional selecionado
+checkout.verifyBillingAddressAndPaymentType = function() {
+		var billingAddressSection = $(".data-validation.payment .billing-address-container");
+		var paymentTypeId = $("[data-checkout-payment-field]").val();
+		var indexAddressSelected = address.customerAddresses.findIndex(customerAddress => customerAddress.id == address.getSelectedBillingAddress());
+		var billingAddressSelected = address.customerAddresses[indexAddressSelected];
+
+		if (paymentsWithValidInternationalAddress.indexOf(paymentTypeId) < 0 && billingAddressSelected.pais != "BR") {
+			billingAddressSection.removeClass("d-none");
+			$("#billing-delivery-address-checkbox").prop("checked", false);
+			address.showBillingAddressContainerList();
+
+			ajaxutils.showAlertModal("", "Para este método de pagamento selecione um endereço de cobrança brasileiro.", "Endereço de cobrança inválido");
+
+			$([document.documentElement, document.body]).animate({
+				scrollTop: billingAddressSection.offset().top
+			}, 250);
+
+			return false;
+		}
+
+		return true;
+}
+
+checkout.submitButtonEvent = function() {
+	$(document).on('click', '[data-checkout-submit]', function(e) {
+	 	if (!checkout.verifyBillingAddressAndPaymentType()) {
+			return;
+		}
+
+		if (e.detail >= 2) {
+			return;
+		}
+
+		if ($("#useinvisiblerecaptcha").val() != "true") {
+			var token = grecaptcha.getResponse();
+
+			if (!token) {
+				$("#finalization-submit-error").text("Por favor, valide o recaptcha antes de continuar.");
+				return;
+			}
+		}
+
+		if ($("#useinvisiblerecaptcha").val() != "true" && checkout.recaptchaIsValid != true) {
+			var email = $(checkoutcustomer.emailInput).val();
+
+			var data = { 
+				act: 'validarRecaptcha',
+				token: token,
+				email: email
+			};
+
+			ajax.enqueue(ajax.POST, ajaxCustomer, data, 'checkout.validateCheckboxRecaptcha');
+		} else {
+			checkout.submitButton();
+		}
+	});
+}
+
+checkout.validateCheckboxRecaptcha = function(response) {
+	if (!response.data || !response.data.data) {
+		$("#finalization-submit-error").text("Validação do recaptcha incorreta, tente novamente mais tarde.");
+		return;
+	}
+
+	checkout.recaptchaIsValid = true;
+	checkout.submitButton();
+}
+
+checkout.submitButton = function() {
+	if (checkout.config.orderSummaryPreSubmit) {
+		checkout.showOrderSummary();
+		return;
+	}
+
+	checkout.preSubmit();
+}
+
+checkout.submitButtonEventOrderSummaryModal = function() {
+	$(document).on('click', submitButtonOrderSummaryModalSelector, function() {
+		$('.modal.fade').modal('hide');
+		$('.modal.fade').on('hidden.bs.modal', function() {
+			checkout.preSubmit();
+		});
+	});
+}
+
+checkout.showOrderSummary = function () {
+	var deliveryAddress = null;
+	if (orderHasList) {
+		deliveryAddress = address.getDeliveryAddressInfo();
+	} else {
+		deliveryAddress = address.getAddressForTemplate(address.getAddressById(address.getSelectedDeliveryAddress()));
+	}
+
+	var deliveryServiceId = $(pickupservices.deliveryServiceIdSelector).val();
+	var pickupServiceAddress = pickupservices.getSelectedAddress(deliveryServiceId);
+
+	if (deliveryServiceId != '' && pickupServiceAddress) {
+		deliveryAddress.address.header = 'Endereço de Cobrança';
+		deliveryAddress.address.showHeader = true;
+		pickupServiceAddress = {
+			address : pickupServiceAddress
+		}
+
+		pickupServiceAddress.address.compl = pickupServiceAddress.address.complement;
+		pickupServiceAddress.address.header = `Endereço do ${pickupservices.getServiceName()}`;
+		pickupServiceAddress.address.showHeader = true;
+	}
+
+	var billingAddress = null;
+	if (billingAddressActive) {
+		billingAddress = address.getAddressForTemplate(address.getAddressById(address.getSelectedBillingAddress()));
+	}
+
+	var customer = customerLoadedData;
+	var delivery = address.getDeliveryForTemplate(address.getDeliveryById(address.getSelectedDelivery()));
+	var payment = checkoutPayment.getPaymentById(checkoutPayment.actualPaymentMethod.id);
+	var orderValues = checkout.getOrderValues(checkout.orderValuesLoadedResponse);
+	var sman = salesman.getSalesmanObjectById(salesman.getSelectedSalesman());
+
+	if (sman && sman.id <= 0) {
+		sman = null;
+	}
+
+	var data = {
+		customer: customer,
+		deliveryAddress: deliveryAddress,
+		billingAddress: billingAddress,
+		pickupServiceAddress: pickupServiceAddress,
+		delivery: delivery,
+		payment: payment,
+		order: orderValues,
+		salesman: sman
+	};
+
+	var title = checkout.config.orderSummaryPreSubmitTitle;
+	var modalOrderSummary = template.getTemplate('compra/modalresumopedido', data);
+	var header = null;
+	var dataBackdrop = true;
+	var closeButton = true;
+
+	ajaxutils.showAlertModal(title, modalOrderSummary, header, dataBackdrop, closeButton);
+}
+
+checkout.preSubmit = function() {
+	if (!helper.isCheckoutPage()) {
+		return;
+	}
+
+	var form = $(".checkout-form");
+	var externalValidation = form.find('[data-external-validation]');
+
+	if (externalValidation.length > 0) {
+		var functionName = externalValidation.val();
+
+		if (functionName.length > 0) {
+			ajaxutils.executeFunctionByName(functionName, window, 'checkout.submit');
+			return;
+		}
+	}
+
+	checkout.submit();
+}
+
+/**
+ * Envia a requisição de inserção de pedido
+ */
+checkout.submit = function() {
+	var form = $(".checkout-form");
+
+	if (form.valid() && !checkout.submiting) {
+		checkout.submiting = true;
+		checkout.submitTracker();
+
+		var data = {};
+
+		json = form.serializeArray();
+		$.map(json, function (inputObject, _position) {
+			data[inputObject['name']] = inputObject['value'];
+		});
+
+		data.act = 'inserir';
+
+		ajax.send(ajax.POST, ajaxOrder, data, 'checkout.handleCreateOrderResponse');
+		loading.show();
+		$(".alert").alert('close');
+	}
+}
+
+checkout.stepGA4Event = function (step, stepsName) {
+	$(document).trigger('checkout.stepevent', [step, stepsName]);
+}
+
+checkout.stepEvent = function (step, stepName) {
+	$(document).trigger('checkout.step', [step, stepName]);
+}
+
+checkout.loginEvent = function (type) {
+	$(document).trigger('checkout.login', [type]);
+}
+
+checkout.checkLoginType = function (loginType) {
+	loading.hide();
+	loginType = loginType.data.data ? 'guest' : 'login';
+	checkout.loginEvent(loginType);
+	checkout.loginType = loginType;
+}
+
+// Verifica se o cliente esta logado, se sim carrega os dados do cliente
+checkout.checkLogin = function(loginData) {
+	loading.hide();
+	if (loginData.data.data == true) {
+		checkoutcustomer.verifyCustomerGuest('checkout.checkLoginType');
+		checkoutcustomer.getCustomerData();
+		return true;
+	}
+}
+
+checkout.loadOrderValues = function() {
+	var data = { 
+		act: "listarvalores"
+	};
+
+	$(document).trigger('checkout.values.loading');
+
+	loading.show(valuesListSelector);
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'checkout.setOrderValues');
+}
+
+checkout.getOrderValuesStructure = function() {
+	var orderValues = {
+		order: {
+			increaseValue: "",
+			showIncrease: "d-none",
+			discountValue: "",
+			showDiscount: "d-none",
+			showCredit: "d-none",
+			creditValue: "",
+			couponValue: "",
+			showCoupon:  "d-none",
+			couponBalanceValue:"",
+			showCouponBalance: "d-none",
+			showCouponMaximumProductsValue: "d-none",
+			couponMaximumProductsValue: "",
+			showDeliveryValue: "",
+			deliveryValue: "--",
+			showMessageValue: "d-none",
+			messageValue: "--",
+			showGiftPackageValue: "d-none",
+			giftPackageValue: "--",
+			total: "--",
+			subtotal: "--"
+		}
+	};
+	return orderValues;
+}
+
+checkout.createOrderValuesObject = function(data) {
+	checkout.order.increase = data.acrescimo;
+	checkout.order.discount = data.desconto;
+	checkout.order.couponValue = data.valorCupom;
+	checkout.order.couponMaximumProductsValue = data.valorMaximoCupom;
+	checkout.order.couponBalanceValue = data.valorCupomDisponivel;
+	checkout.order.deliveryValue = data.valorFrete;
+	checkout.order.messageValue = data.valorRecado;
+	checkout.order.giftPackageValue = data.valorEmbalagemPresente;
+	checkout.order.toPackageGift = data.embalarParaPresente;
+	checkout.order.message = data.recado;
+	checkout.order.total = data.total;
+	checkout.order.subtotal = data.subtotal;
+	checkout.order.subtotalDeResumo = data.subtotalDeResumo;
+	checkout.order.peso = data.peso;
+	checkout.order.isLista = data.isLista;
+	checkout.order.tituloSubtotalPor = data.tituloSubtotalPor;
+	checkout.order.tituloSubtotalDe = data.tituloSubtotalDe;
+	checkout.order.exibeSubtotalDe = data.exibeSubtotalDe;
+	checkout.order.creditLimitmessage = data.mensagemLimiteCredito;
+	checkout.order.creditValue = data.credito;
+
+	const giftPackageTitle = $(".gift-package-description");
+
+	checkout.order.giftPackageTitle = giftPackageTitle.length > 0 ? giftPackageTitle.text() : '';
+
+	// console.log(data.usaAplicaoAutomaticaDeTabelaDePreco);
+	// console.log(data.subtotalPrecoOriginal);
+	// console.log(checkout.order.subtotal);
+	// console.log(checkout.order.tituloSubtotalPor);
+	checkout.order.subtotalPrecoOriginal = data.subtotalPrecoOriginal;
+	if (data.usaAplicaoAutomaticaDeTabelaDePreco && data.subtotalPrecoOriginal <= checkout.order.subtotal) {
+		checkout.order.tituloSubtotalPor = checkout.order.tituloSubtotalDe;
+		data.tituloSubtotalPor = checkout.order.tituloSubtotalDe;
+	}
+	// console.log(checkout.order.tituloSubtotalPor);
+}
+
+checkout.getOrderValues = function(data) {
+	if (typeof(data) === 'undefined' || data == null) {
+		return checkout.getOrderValuesStructure();
+	}
+
+	checkout.createOrderValuesObject(data);
+	$(document).trigger('checkout.values.loaded');
+
+	var orderValues = {
+		order: checkout.formatOrderDataToTemplate(data)
+	}
+
+	return orderValues;
+}
+
+checkout.setOrderValues = function(response) {
+	checkout.orderValuesLoadedResponse = response.data.data;
+
+	var valuesData = checkout.getOrderValues(checkout.orderValuesLoadedResponse);
+	var tpl = template.getTemplate('compra/checkoutvaloresresumo', valuesData);
+
+	$('small #total').html(helper.moneyFormat(checkout.order.total));
+	$(".values-list tbody").html(tpl);
+
+	checkout.showOrderSummaryFreeValuesLabel();
+	address.reloadDeliveryTemplate(valuesData);
+	checkoutPayment.bindRemoveCredit();
+	checkoutPayment.loadUsingCreditValue();
+	loading.hide();
+}
+
+checkout.showOrderSummaryFreeValuesLabel = function() {
+	if (showFreeProducts) {
+		ajax.enqueue(ajax.POST, urlOrder, {act: 'obterListaProdutosGratuitos'}, 'checkout.handleFreeProductsExistence');
+		return;
+	}
+
+	if (showFreeDelivery || negotiableFreight) {
+		checkout.showOrderValuesLabel(showFreeDelivery, null, negotiableFreight);
+		return;
+	}
+
+	$(orderFreeValuesSelector).html('');
+}
+
+checkout.handleFreeProductsExistence = function(response) {
+	if (response.error == true || !response.data || !response.data.data) {
+		return;
+	}
+
+	var freeProductsNamesList = response.data.data.freeProductsNamesList;
+
+	checkout.showOrderValuesLabel(showFreeDelivery, freeProductsNamesList, negotiableFreight);
+}
+
+checkout.showOrderValuesLabel = function(freeDelivery, freeProductsNamesList, negotiableFreight = false) {
+	if (!freeDelivery && !freeProductsNamesList) {
+		$(orderFreeValuesSelector).html('');
+		return;
+	}
+
+	var title = '';
+
+	if (freeDelivery && freeProductsNamesList) {
+		title = 'Você ganhou frete e alguns produtos grátis ;)';
+	} else if (freeDelivery) {
+		title = 'Você ganhou frete grátis ;)';
+	} else if (freeProductsNamesList) {
+		title = 'Você ganhou alguns produtos grátis ;)';
+	}
+
+	if (negotiableFreight && freeProductsNamesList) {
+		title = 'Você possui frete com valor a combinar e alguns produtos grátis';
+	} else if (negotiableFreight) {
+		title = 'Frete com valor a combinar';
+	}
+
+	var data = {
+		title: title,
+		html: freeProductsNamesList
+	}
+
+	var tpl = template.getTemplate('compra/checkoutresumovaloresgratuitos', data);
+	$(orderFreeValuesSelector).html(tpl);
+}
+
+checkout.formatOrderDataToTemplate = function(data) {
+	if (typeof(data) === 'undefined' || data == null || data.length == 0 || data == false) {
+		return;
+	}
+
+	var deliveryValue = data.valorFrete;
+	var couponValue = data.valorCupom;
+	var showDeliveryValue = "d-none";
+	var negotiableFreightLabel = data.freteCombinar == "1" ? true : false;
+	var tax = data.tributos
+
+	if (deliveryValue != null && deliveryValue.length != 0) {
+		showDeliveryValue = "";
+		if (data.freteRetirada != 1 && deliveryValue == 0) {
+			showFreeDelivery = true;
+		} else {
+			showFreeDelivery = false;
+		}
+	} else {
+		showFreeDelivery = false;
+	}
+
+	if (couponValue > 0) {
+		showFreeProducts = true;
+	} else{
+		showFreeProducts = false;
+	}
+
+	showTax = 'd-none';
+
+	if (tax != null && tax.length != 0) {
+		tax.filter(function(value) {
+			if (value != 0) {
+				if (isNaN(value.totalValue)) {
+					return value;
+				}
+
+				value.totalValue = helper.moneyFormat(value.totalValue);
+				return value;
+			}
+		});
+		showTax = tax.length != 0;
+	}
+
+	if (!negotiableFreightLabel) {
+		deliveryValue = helper.moneyFormat(deliveryValue);
+		negotiableFreight = false;
+	} else {
+		deliveryValue = 'A combinar';
+		negotiableFreight = true;
+	}
+
+	if (data.observacao != null) {
+		$("#iObs").val(data.mensagemEmbalagemPresente);
+	}
+
+	if (data.mensagemEmbalagemPresente != null) {
+		$("[name=imensagemeEmbalagemPresente]").text(data.mensagemEmbalagemPresente);
+	}
+
+	if (data.vendedorResponsavel != null) {
+		$(".salesman-list option").each(function() {
+			if ($(this).val() == data.vendedorResponsavel) {
+				$(this).attr("selected", "selected");
+			}
+		});
+	}
+
+	//se tiver parcela selecionada ou cartão for selecionado, o valor total e o desconto serão baseados no parcelamento
+	if ($('option', checkoutPayment.installmentSelected).length > 0) {
+		var installmentTotalValue = $('option:selected', checkoutPayment.installmentSelected).attr('installment-total-value');
+
+		var installmentDiscount = $('option:selected', checkoutPayment.installmentSelected).attr('installment-discount');
+		if (installmentDiscount) {
+			installmentDiscount = !helper.isNumeric(installmentDiscount) ? parseFloat(installmentDiscount) : installmentDiscount;
+			data.desconto = (Number(data.desconto) + Number(installmentDiscount)).toFixed(2);
+		}
+
+		var installmentIncrease = $('option:selected', checkoutPayment.installmentSelected).attr('installment-increase');
+		if (installmentIncrease) {
+			installmentIncrease = !helper.isNumeric(installmentIncrease) ? parseFloat(installmentIncrease) : installmentIncrease;
+			data.acrescimo = (Number(data.acrescimo) + Number(installmentIncrease)).toFixed(2);
+		}
+
+		if (!installmentTotalValue) {
+			data.desconto = $('option:selected', checkoutPayment.installmentSelected).first().attr('installment-discount');
+			data.acrescimo = $('option:selected', checkoutPayment.installmentSelected).first().attr('installment-increase');
+			installmentTotalValue = $('option:selected', checkoutPayment.installmentSelected).first().attr('installment-total-value');
+
+			if (installmentTotalValue) {
+				data.total = installmentTotalValue;
+			}
+		} else {
+			data.total = installmentTotalValue;
+		}
+	}
+
+	const giftPackageTitle = $(".gift-package-description").length > 0 ? $(".gift-package-description").text() : '';
+
+	var orderValues = {
+		increaseValue: helper.moneyFormat(data.acrescimo),
+		showIncrease: (data.acrescimo > "0") ? "" : "d-none",
+		discountValue: helper.moneyFormat(data.desconto),
+		showDiscount: (data.desconto > "0") ? "" : "d-none",
+		couponValue: helper.moneyFormat(data.valorCupom),
+		couponMaximumProductsValue: helper.moneyFormat(data.valorMaximoCupom),
+		showCoupon:  (data.valorCupom > "0") ? "" : "d-none",
+		showCouponMaximumProductsValue:  (data.valorMaximoCupom > "0") ? "" : "d-none",
+		creditValue: helper.moneyFormat(data.credito),
+		showCredit: (data.credito > "0") ? "" : "d-none",
+		couponBalanceValue: helper.moneyFormat(data.valorCupomDisponivel),
+		showCouponBalance: (data.valorCupomDisponivel > "0") ? "" : "d-none",
+		showDeliveryValue: showDeliveryValue,
+		deliveryValue: deliveryValue,
+		showMessageValue: (data.recado.length > 0 && !data.isLista) ? "" : "d-none",
+		messageValue: helper.moneyFormat(data.valorRecado),
+		showGiftPackageValue: (data.embalarParaPresente) ? "" : "d-none",
+		giftPackageValue: helper.moneyFormat(data.valorEmbalagemPresente),
+		giftPackageTitle: giftPackageTitle,
+		total: helper.moneyFormat(data.total),
+		subtotal: helper.moneyFormat(data.subtotal),
+		subtotalDeResumo: helper.moneyFormat(data.subtotalDeResumo),
+		isLista: data.isLista,
+		subtotalTitlePor: data.tituloSubtotalPor,
+		subtotalTitleDe: data.tituloSubtotalDe,
+		showSubtotalDe: (data.exibeSubtotalDe == true && data.subtotalDeResumo != data.subtotal) ? "" : "d-none",
+		showTax: showTax,
+		taxes: data.tributos
+	};
+
+	return orderValues;
+}
+
+// Carrega as seleções de frete, endereço, cupom e pagamento 
+checkout.loadSelectedValues = function() {
+	$(document).trigger('checkout.selections.loading');
+	var data = { 
+		act: "listarselecoes"
+	};
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'checkout.setSelectedValues');
+}
+
+checkout.setSelectedValues = function(response) {
+	if (response.error) {
+		console.log(response);
+	}
+
+	var selectedValues = response.data.data;
+	var endereco = selectedValues.endereco;
+	var deliveryAddressId = endereco.id;
+
+	if (endereco.nomeTipo != '') {
+		deliveryAddressId = selectedValues.enderecoCobranca;
+	}
+
+	address.setSelectedDeliveryAddress(deliveryAddressId);
+	address.setSelectedDelivery(selectedValues.frete);
+
+	if (endereco.nomeTipo != '') {
+		address.selected.deliveryServiceId = endereco.nomeTipo;
+		address.setDeliveryServiceAddress(endereco.id);
+		$(pickupservices.deliveryServiceIdSelector).val(endereco.nomeTipo);
+	}
+
+	if (selectedValues.endereco && selectedValues.frete && selectedValues.formaPagamento) {
+		checkoutPayment.definePreloadedPayment(selectedValues.formaPagamento);
+	}
+	checkoutCoupon.defineCoupon(selectedValues.cupom);
+
+	$(document).trigger('checkout.selections.loaded', [selectedValues]);
+}
+
+checkout.showCheckoutErrors = function() {
+	var form = $(".checkout-form");
+	var checkoutErrorMsg = null;
+	var validatorInst = form.data("validator");
+
+	var lastMessage = null;
+
+	$.each(validatorInst.errorMap, function (index, value) {
+		if (lastMessage == value) {
+			return;
+		}
+
+		lastMessage = value;
+
+		if (!checkoutErrorMsg) {
+			checkoutErrorMsg = "<span class='error-field-list'>" + value + "</span>";
+			return true;
+		}
+		
+		checkoutErrorMsg += "<span class='error-field-list'>" + value + "</span>";
+	});
+
+	ajaxutils.showAlertModal("", "Precisamos de algumas informa&ccedil;&otilde;es para finalizar sua compra: <br>" + checkoutErrorMsg, "N&#227;o conseguimos realizar sua compra :(");
+}
+
+// Envia eventos de solicitação de finalização do pedido a trackers
+checkout.submitTracker = function() {
+	if (typeof fbq !== 'undefined') {
+		fbq('track', 'AddPaymentInfo');
+	}
+}
+
+checkout.forcedViewModal = function () {
+	if (window.location.search.indexOf('fv=1') == -1) {
+		return;
+	}
+
+	$(function () {
+		ajaxutils.showModal(
+			'Olá!',
+			'Você realizou uma compra recentemente. Veja algumas informações do seu pedido'
+		);
+	});
+}
+
+checkout.confirmOrderView = function (orderId) {
+	if (!orderId) {
+		return;
+	}
+
+	$(function () {
+		var data = {
+			act: "marcarVisualizacao",
+			pedido: orderId
+		};
+
+		loading.show();
+		ajax.enqueue(ajax.POST, urlOrder, data, 'loading.hide');
+	});
+}
+
+checkout.orderMessageListener = function () {
+	$(document).on('checkout.values.loaded', function(e) {
+		$("[name='irecado']").val(checkout.order.message);
+	});
+
+	$('[data-message-field]').on('paste keyup', function(e) {
+		checkout.hideCheckoutButton();
+		clearTimeout(messageTimer);
+		messageTimer = setTimeout(function() {
+			message = $("[name='irecado']").val().trim();
+			value = $("[name='ivalorrecado']").val();
+
+			$('[data-message-input]').val(message);
+
+			if (message.length == 0 && checkout.order.messageValue != undefined) {
+				var data = {
+					act: "removerMensagem"
+				};
+				ajax.send(ajax.POST, urlOrder, data, 'checkout.handleOrderMessageResponse');
+				return;
+			}
+
+			if (value == checkout.order.messageValue && message == checkout.order.messageValue) {
+				return;
+			}
+
+			var data = {
+				act: "adicionarMensagem",
+				value: value,
+				message: message
+			};
+			ajax.send(ajax.POST, urlOrder, data, 'checkout.handleOrderMessageResponse');
+		}, 500);
+	});
+}
+
+checkout.hideCheckoutButton = function () {
+	$("#createOrder").addClass('d-none');
+
+	let saveOrder = $("#saveOrder");
+	if (saveOrder.length > 0) {
+		saveOrder.addClass('d-none');
+	}
+}
+
+checkout.showCheckoutButton = function () {
+	$("#createOrder").removeClass('d-none');
+
+	if ($(".paypal-button").length && !$(".paypal-button").hasClass("d-none")) {
+		$("#createOrder").addClass('d-none');
+	}
+
+	let saveOrder = $("#saveOrder");
+	if (saveOrder.length > 0) {
+		saveOrder.removeClass('d-none');
+	}
+}
+
+checkout.handleOrderMessageResponse = function (response) {
+	checkout.loadOrderValues();
+	checkout.showCheckoutButton();
+	if (response.error == true){
+		ajaxutils.showAlertModal("", "Tivemos problemas ao adicionar essa mesagem", "Ops! Algo deu errado");
+		return;
+	}
+
+	$(document).trigger('checkout.message.updated');
+}
+
+checkout.showGiftPackageInfo = function() {
+	modalData = JSON.parse($(giftPackageModalDataSelector).html());
+
+	var headerTitle = '<div class="gift-package-title-modal"><i class="fa fa-gift" aria-hidden="true"></i> ' + modalData.title + '</div>';
+	var modalGiftPackageInfo = template.getTemplate('compra/modalembalagempresente', modalData);
+	var dataBackdrop = true;
+	var closeButton = true;
+
+	ajaxutils.showAlertModal(null, modalGiftPackageInfo, headerTitle, dataBackdrop, closeButton);
+}
+
+checkout.saveOrderButtonEvent = function() {
+	$(document).on('click', '[data-checkout-save-order-submit]', function(e) {
+		if ($("#useinvisiblerecaptcha").val() != "true" && checkout.recaptchaIsValid != true) {
+			var token = grecaptcha.getResponse();
+			var email = $(checkoutcustomer.emailInput).val();
+
+			if (!token) {
+				$("#finalization-submit-error").text("Por favor, valide o recaptcha antes de continuar.");
+				return;
+			}
+
+			var data = { 
+				act: 'validarRecaptcha',
+				token: token,
+				email: email
+			};
+
+			ajax.enqueue(ajax.POST, ajaxCustomer, data, 'checkout.validateSaveOrderCheckboxRecaptcha');
+		} else {
+			checkout.saveOrderSubmit();
+		}
+	});
+}
+
+checkout.validateSaveOrderCheckboxRecaptcha = function(response) {
+	if (!response.data || !response.data.data) {
+		$("#finalization-submit-error").text("Validação do recaptcha incorreta, tente novamente mais tarde.");
+		return;
+	}
+
+	checkout.recaptchaIsValid = true;
+	checkout.saveOrderSubmit();
+}
+
+checkout.saveOrderSubmit = function() {
+	if (!helper.isCheckoutPage()){
+		return;
+	}
+
+	var form = $(".checkout-form");
+
+	if (form.valid() && !checkout.submiting) {
+		checkout.submiting = true;
+	}
+
+	salesman.setSelectedSalesman(salesman.getSelectedSalesman());
+
+	var json = [];
+	form.find('input').each((index, item) => {
+		json[$(item).attr('name')] = $(item).val();
+	});
+
+	var enderecoEntrega = json['iendrentrega'];
+	var enderecoCobranca = json['iendrcobranca'];
+
+	if (enderecoRetirada = pickupservices.getSelectedAddressId()) {
+		enderecoCobranca = enderecoEntrega;
+		enderecoEntrega = enderecoRetirada;
+	}
+
+	var data = { 
+		act: 'salvarDadosPedidoNoCarrinho',
+		freteEntrega: json['freteEntrega'],
+		embalarParaPresente: json['iembalarParaPresente'],
+		mensagemEmbalagemPresente: json['imensagemeEmbalagemPresente'],
+		enderecoCobranca: enderecoCobranca,
+		enderecoEntrega: enderecoEntrega,
+		frete: json['ifrete'],
+		pagamento: json['ipgto'],
+		recado: json['irecado'],
+		vendedor: json['ivendedor'],
+		observacao: json['iobs'],
+		cupom: $('[data-coupon-id]').attr('[data-coupon-id]')
+	};
+
+	ajax.enqueue(ajax.POST, ajaxCustomer, data, 'checkout.confirmSavedOrder');
+}
+
+checkout.confirmSavedOrder = function(response) {
+	if (response.data.data != true) {
+		alert("Ocorreu um erro ao processar sua requisição.");
+		return;
+	}
+
+	checkout.submiting = false;
+	alert("Pedido salvo com sucesso!");
+}
+
+/**
+ * Tratamento de retorno de requisição de inserção de pedido
+ * @param {array} response
+ */
+checkout.handleCreateOrderResponse = function (response) {
+	if (response.error == true) {
+		alert('Ocorreu um erro ao processar sua requisição, tente novamente mais tarde');
+
+		checkout.submiting = false;
+		let timeout = 3000;// 3 segundos
+		setTimeout(helper.redirect(helper.getBaseUrl() + '/compra/pedido'), timeout);
+		return;
+	}
+
+	responseData = response.data.data;
+	redirect = responseData.redirect;
+	transactionStatus = responseData.transactionStatus;
+
+	if (unauthorizedTransactionStatus.includes(transactionStatus)) {
+		var tpl = template.getTemplate('compra/mensagemnaoautorizado');
+		$(checkoutPayment.paymentInfoContainer).prepend(tpl);
+		checkout.submiting = false;
+		checkout.clearFormAfterDeclinedCard();
+		loading.hide();
+		return;
+	}
+
+	if (redirect) {
+		helper.redirect(redirect);
+		return;
+	}
+}
+
+checkout.clearFormAfterDeclinedCard = function () {
+	var form = $(".checkout-form");
+
+	form.find('[data-clear-form-after-declined-card]')
+		.each(function() {
+	 	$(this).val('');
+	});
+}
+
+$(function() {});

@@ -1,0 +1,139 @@
+var copyOrder = [];
+
+copyOrder.modalSelect = '#copy-order-modal';
+copyOrder.clientAjaxUrl = helper.getBaseUrl() + '/ajax/cliente.php';
+copyOrder.orderAjaxUrl = helper.getBaseUrl() + '/ajax/checkout/pedido.php';
+copyOrder.selector = '#selector';
+copyOrder.copyButton = 'button.copy';
+copyOrder.idOrder = '[id-order-text]';
+copyOrder.openModalButton = '.openModalCopyOrder';
+copyOrder.clientInformationsModal = '.client-info-modal';
+
+copyOrder.enableClickEventCopyButton = function() {
+	$(`${copyOrder.modalSelect} ${copyOrder.copyButton}`).on('click', function() {
+		loading.show();
+		let idOrder = $(this).attr('id-order');
+		let clientIds = $(`${copyOrder.selector}`).select2().val();
+
+		let data = {
+			idPedido: idOrder,
+			idsClientes: clientIds
+		}
+
+		$.ajax({
+			url: `${copyOrder.orderAjaxUrl}?act=copiarPedidoParaClientes`,
+			data: data,
+			type: 'POST',
+			success: function(data) {
+				copyOrder.enableChosen(idOrder);
+				loading.hide();
+				copyOrder.showMessage(data);
+			}
+		});
+
+		$('.close').click();
+	});
+}
+
+copyOrder.showMessage = function(response) {
+	let message = 'Os itens foram adicionados aos carrinhos dos clientes com sucesso!';
+
+	if (!response.data) {
+		message = 'Os itens não foram adicionados aos carrinhos dos clientes';
+	}
+
+	alert(message);
+}
+
+copyOrder.destroyChosen = function() {
+	$(copyOrder.modalSelect).on('hidden.bs.modal', function() {
+		$(copyCart.selector).select2('destroy');
+		$(copyCart.selector).html('');
+	});
+}
+
+copyOrder.enableModalEvents = function() {
+	$(copyOrder.modalSelect).on('shown.bs.modal', function() {
+		copyOrder.enableChosen();
+	});
+}
+
+copyOrder.enableChosen = function() {
+	$(copyCart.selector).select2({
+		language: {
+			noResults: function () {
+				return "Email não foi encontrado";
+			},
+			searching: function() {
+				return "Buscando...";
+			}
+		},
+		ajax: {
+			delay: 250,
+			dataType: 'json',
+			type: "GET",
+			url: copyOrder.clientAjaxUrl,
+			data: function (params) {
+				var query = {
+					act: 'pesquisar',
+					buscaValor: params.term
+				}
+
+				return query;
+			},
+			
+		},
+		placeholder: "Id do cliente, e-mail, nome, fantasia ou razão"
+	});
+}
+
+copyOrder.start = function() {
+	if ($('[data-copy-order-modal]').length <= 0) {
+		return;
+	}
+
+	copyOrder.openModalEvents();
+	copyOrder.enableModalEvents();
+	copyOrder.destroyChosen();
+	copyOrder.enableClickEventCopyButton();
+}
+
+copyOrder.getChangeInformationsHtml = function(data) {
+	$html = `
+		<h6><span>Pedido: </span> ${data['order-id']}</h6>
+		<h6><span>Itens: </span> ${data['order-items']}</h6>
+		<h6><span>Nome: </span> ${data['client-name']}</h6>
+		<h6><span>CPF/CNPJ: </span> ${data['client-document']}</h6>
+	`;
+
+	return $html;
+}
+
+copyOrder.updateChangeInformations = function (element) {
+	let informations = element.find('.informations-change');
+	let orderId = informations.find('.order-id').text();
+	let clientDocument = informations.find('.client-document').text();
+	let orderItems = informations.find('.order-items').text();
+	let clientName = informations.find('.client-name').text();
+
+	let data = [];
+	data['order-id'] = orderId;
+	data['client-document'] = clientDocument;
+	data['order-items'] = orderItems;
+	data['client-name'] = clientName;
+
+	$(copyOrder.clientInformationsModal).html(copyOrder.getChangeInformationsHtml(data));
+
+	$(copyOrder.copyButton).attr('id-order', orderId);
+}
+
+copyOrder.openModalEvents = function() {
+	$(copyOrder.openModalButton).on('click', function() {
+		copyOrder.updateChangeInformations($(this));
+		$(copyOrder.modalSelect).modal('show');
+	});
+}
+
+$(function() {
+	copyOrder.start();
+})

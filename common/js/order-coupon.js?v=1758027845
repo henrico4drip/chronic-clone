@@ -1,0 +1,121 @@
+var orderCoupon = {};
+
+orderCoupon.orderUrl = helper.getBaseUrl() + '/ajax/checkout/pedido.php';
+
+orderCoupon.appliedCoupon = {
+	reference: '',
+	information: '',
+	applicationType: '',
+	freeShipping: '',
+	salesmanId: null,
+	applied: false
+};
+
+orderCoupon.defineCoupon = function(coupon) {
+	orderCoupon.appliedCoupon = {
+		reference: '',
+		information: '',
+		applicationType: '',
+		freeShipping: '',
+		salesmanId: null,
+		applied: false
+	};
+
+	if (coupon && typeof(coupon.refer) === 'string') {
+		orderCoupon.appliedCoupon.reference = coupon.refer;
+		orderCoupon.appliedCoupon.information = coupon.info;
+		orderCoupon.appliedCoupon.applicationType = coupon.applicationType;
+		orderCoupon.appliedCoupon.freeShipping = coupon.freeShipping;
+		orderCoupon.appliedCoupon.salesmanId = coupon.salesmanId;
+		orderCoupon.appliedCoupon.applied = true;
+	}
+}
+
+orderCoupon.isCouponApplied = function () {
+	return orderCoupon.appliedCoupon.applied;
+}
+
+orderCoupon.isModalOpen = false;
+
+// Modal functions
+orderCoupon.showAddedGiftUnitsModal = function(giftUnitsAdded, modalAlerts, modalErrors)
+{
+	if (orderCoupon.isModalOpen) {
+		return;
+	}
+
+	orderCoupon.isModalOpen = true;
+	var message = '';
+	var title = '';
+
+	if (modalErrors) {
+		title = 'Cupom inserido com erros';
+		message = 'O cupom foi inserido, entretanto não foi possível inserir os produtos brindes desse cupom no carrinho';
+	} else {
+		if (modalAlerts) {
+			title = 'Cupom inserido';
+			message = 'Alguns produtos brindes foram inseridos no carrinho enquanto outros não puderam ser inseridos';
+			message += '</br></br>';
+			message += 'Abaixo estão os produtos não inseridos:';
+
+			message += '<ul>';
+			$.each(modalAlerts, function(index, alert) {
+				message += `<li>${alert}</li>`;
+			});
+
+			message += '</ul>';
+
+			if (giftUnitsAdded.length > 0) {
+				message += '</br>';
+
+				if (giftUnitsAdded.length == 1) {
+					message += 'Veja abaixo o produto que você ganhou:';
+				} else if (giftUnitsAdded.length > 1) {
+					message += 'Veja abaixo os produtos que você ganhou:';
+				}
+
+				message += '<ul class="mt-2 list-group">';
+				$.each(giftUnitsAdded, function(sku, unit) {
+					message += `<li class="list-group-item border-0">
+									<img src="${unit.imagem}" class="border p-1 mr-2" style="height: 75px;">
+									${unit.produto} - ${unit.opcao}  - ${unit.tamanho}
+								</li>`;
+				});
+
+				message += '</ul>';
+			}
+		} else if (giftUnitsAdded) {
+			title = 'Cupom inserido com sucesso';
+
+			if (giftUnitsAdded.length) {
+				let quantity = giftUnitsAdded.length;
+
+				message = 'Foi adicionado ';
+				message += quantity > 1 ? 'alguns produtos' : 'um produto';
+				message += ' relacionado ao cupom no carrinho';
+			}
+
+			message += '<ul class="mt-2 list-group">';
+			$.each(giftUnitsAdded, function(sku, unit) {
+				let brinde = unit.gratuito ? 'Brinde -' : '';
+
+				message += `<li class="list-group-item border-0">
+								<img src="${unit.imagem}" class="border p-1 mr-2" style="height: 75px;">
+								 ${brinde} ${unit.produto} - ${unit.opcao}  - ${unit.tamanho}
+							</li>`;
+			});
+
+			message += '</ul>';
+		}
+	}
+
+	ajaxutils.showAlertModal(
+		null, 
+		message, 
+		title, 
+		() => {
+			orderCoupon.isModalOpen = false;
+		},
+		true
+	);
+}

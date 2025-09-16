@@ -1,0 +1,2771 @@
+var address = [];
+
+// Urls
+var urlAddress = helper.getBaseUrl() + '/ajax/cliente/endereco.php';
+var urlDelivery = helper.getBaseUrl() + '/ajax/checkout/frete.php';
+var urlOrder =  helper.getBaseUrl() +  '/ajax/checkout/pedido.php';
+var urlSigep = helper.getBaseUrl() +  '/ajax/sigep';
+
+// Static Variables
+var deliveryaddressSelector = '.delivery-address';
+var billingAddressSelector = '.billing-address-list-content';
+var addressValidating = '.delivery-address .validating-content';
+var addressValidated = '.delivery-address .validated-content';
+var billingAddressContainer = '.data-validation.payment .billing-address-container';
+var billingAddressContainerList = '.data-validation.payment .billing-address-container .billing-address-list-content';
+var deliveryReceiverContainer = '.data-validation.payment .delivery-receiver-container';
+var billingAddressActive = false;
+var modalAddressForm = '.modal-address';
+address.customerAddresses = [];
+address.deliveries = [];
+address.deliveryReceiver = {};
+var addressWaitingEdition = null;
+var addressTypeForm = 'delivery';
+var listAddressInfo = '[data-list-address-info]';
+var setDeliveryAddressBillingAddress = '[data-same-billing-delivery-address]';
+var addressDoesNotExistMessage = '[data-address-not-exists-message]';
+var canGroupDeliveriesMessage = '[data-can-group-deliveries]';
+var groupDeliveriesMessage = '[data-group-deliveries]';
+var canSplitDeliveriesMessage = '[data-can-split-deliveries]';
+var splitDeliveriesMessage = '[data-split-deliveries]';
+var orderHasList = false;
+var customerHasAddress = false;
+
+address.clientCanGroupDeliverySelector = '[data-client-can-group-delivery]';
+address.groupDeliveryDefaultSelector = '[data-group-delivery-default]';
+address.allowInternationalAddressSelector = '[data-client-can-choose-country]';
+address.showReceiverDataSelector = '[data-show-receiver-data]';
+address.countrySelector = '#pais';
+address.invalidBillingAddresses = [];
+address.billingAddressModal = false;
+
+// Storage Service
+address.storageService = new LocalStorageService();
+
+
+// Objeto de endereço de entrega e frete selecionados 
+address.selected = new Object();
+address.selected.deliveryAddressId = null;
+address.selected.billingAddressId = null;
+address.selected.deliveryId = null;
+address.selected.deliveryServiceId = null;
+address.selected.deliveryServiceAddress = null;
+
+// Objeto de endereço de cobrança e frete selecionados 
+address.previous = new Object();
+address.previous.deliveryAddressId = null;
+address.previous.searchedDeliveryAddressId = null;
+address.previous.billingAddressId = null;
+address.previous.deliveryId = null;
+
+address.initialize = function () {
+	if (!helper.isCheckoutPage()){
+		return;
+	}
+
+	loading.show(deliveryaddressSelector);
+	address.checkIfTheOrderListHasErrors();
+	address.countrySelectListener();
+	address.customerSelectedCountry();
+
+	if (checkoutcustomer.blockChangeCnpj) {
+		$(".editAddress").addClass("d-none");
+		$(".newAddress").addClass("d-none");
+		$(".getAddressByCnpj").removeClass("d-none");
+		address.eventGetAddressByCnpj();
+	}
+}
+
+address.checkSelectedDelivery = function () {
+	var deliveryId = $('input[name="delivery"]:checked').val();
+	var deliverySelectId = address.getSelectedDelivery();
+
+	if (deliveryId == deliverySelectId) {
+		address.hideCompleteAddressButton();
+		return;
+	}
+
+	if (!deliverySelectId) {
+		address.hideCompleteAddressButton();
+		return;
+	}
+
+	address.showCompleteAddressButton();
+}
+
+address.getAddress = function (data){
+	if (typeof(data) === 'undefined' || data.length == 0) {
+		return;
+	}
+	var addressInst = {};
+
+	addressInst.id = data.id || 0;
+	addressInst.cep = data.cep || ' ';
+	addressInst.tipo = data.tipo || ' ';
+	addressInst.titulo = data.titulo || ' ';
+	addressInst.logradouro = data.logradouro || ' ';
+	addressInst.numero = data.numero || 'S/N';
+	addressInst.compl = data.compl || ' ';
+	addressInst.bairro = data.bairro || ' ';
+	addressInst.cidade = data.cidade || ' ';
+	addressInst.estado = data.estado || ' ';
+	addressInst.pais = data.pais || ' ';
+	addressInst.nomeDestinatario = data.nomeDestinatario || '';
+	addressInst.sobrenomeDestinatario = data.sobrenomeDestinatario || '';
+	addressInst.telefoneDestinatario = data.telefoneDestinatario || '';
+
+	addressInst.refer = data.refer || ' ';
+
+	return addressInst;
+}
+
+address.setCustomerAddresses = function(response) {
+	loading.hide();
+	if (response.error == true) {
+		address.showZipcodeForm();
+		return;
+	}
+
+	$(addressValidating).removeClass("d-none");
+	address.customerAddresses = [];
+	$.each(response.data.data, function(key, value) {
+		address.customerAddresses.push(address.getAddress(value));
+	});
+
+	if (address.customerAddresses.length > 0) {
+		$(document).trigger('checkout.addresses.loaded', [address.customerAddresses]);
+		address.fillDeliveryAddresses();
+		address.fillBillingAddresses();
+	}
+}
+
+address.getAddressForTemplate = function (data) {
+	var addressInst = {
+		address: {
+			id: data.id,
+			zipcode: data.cep,
+			title: data.titulo,
+			street: data.logradouro,
+			number: data.numero,
+			compl: data.compl,
+			neighborhood: data.bairro,
+			city: data.cidade,
+			state: data.estado,
+			country: data.estado.includes('*') ? data.pais.charAt(0) + '*' : data.pais,
+			receiverName: data.nomeDestinatario,
+			receiverLastName: data.sobrenomeDestinatario,
+			receiverPhone: data.telefoneDestinatario,
+			refer: data.refer
+		}
+	};
+
+	return addressInst;
+}
+
+address.fillDeliveryAddresses = function () {
+	if (address.customerAddresses.length == 0) {
+		address.showZipcodeForm();
+		address.hideDeliveryAddressListContent();
+		return;
+	}
+
+	$(".address-list-info").removeClass("d-none");
+	$(".address-list").empty();
+	$.each(address.customerAddresses, function(key, value) {
+		var tplData = address.getAddressForTemplate(value);
+		var tpl = template.getTemplate('endereco/checkoutlistaendereco', tplData);
+		$(".address-list").append(tpl);
+	});
+
+	address.showNewModalAddressLink();
+	address.defineSelectedDeliveryAddress();
+
+	checkout.stepEvent(2, 'address-selection');
+	var selectedAddress = address.getSelectedDeliveryAddress();
+	if (selectedAddress) {
+		$(document).trigger('checkout.address.selected', [selectedAddress]);
+	}
+}
+
+address.fillBillingAddresses = function () {
+	if (address.customerAddresses.length == 0) {
+		address.showZipcodeForm();
+		address.hideBillingAddressContainerList();
+		return;
+	}
+
+	$(".billing-address-list-info").removeClass("d-none");
+	$(".billing-address-list").empty();
+	$.each(address.customerAddresses, function(key, value) {
+		// if (value.pais && value.pais !== 'BR') {
+		// 	return;
+		// }
+
+		if (!address.isValidBillingAddress(value)) {
+			return;
+		}
+
+		var tplData = address.getAddressForTemplate(value);
+		var tpl = template.getTemplate('endereco/checkoutlistaenderecocobranca', tplData);
+		$(".billing-address-list").append(tpl);
+	});
+
+	address.showNewModalAddressLink();
+	address.defineSelectedBillingAddress();
+
+	if (checkout.config.autoStepPayment && address.getSelectedDelivery()) {
+		address.completeAddress();
+	}
+
+	checkout.stepEvent(4, 'billing-address-selection');
+	var selectedAddress = address.getSelectedDeliveryAddress();
+	if (selectedAddress) {
+		$(document).trigger('checkout.billingaddress.selected', [selectedAddress]);
+	}
+}
+
+address.isValidBillingAddress = function (billingAddress) {
+	if (typeof billingAddress !== 'object') {
+		billingAddress = address.getAddressById(billingAddress);
+	}
+
+	if (!billingAddress
+		|| address.invalidBillingAddresses.includes(billingAddress.id)
+		|| billingAddress.tipo == LOCKER_ADDRESS_TYPE
+		|| billingAddress.tipo == CLIQUERETIRE_ADDRESS_TYPE
+	) {
+		return false;
+	}
+
+	return true;
+}
+
+address.getLastBillingAddress = function () {
+	lastBillingAddress = null;
+
+	$.each(address.customerAddresses, function(key, value) {
+		if (!address.isValidBillingAddress(value)) {
+			return;
+		}
+
+		lastBillingAddress = value;
+	});
+
+	return lastBillingAddress;
+}
+
+address.defineSelectedDeliveryAddress = function () {
+	if (address.customerAddresses.length == 0) {
+		return;
+	}
+
+	var selectedAddress = address.getSelectedDeliveryAddress();
+	if (selectedAddress != null) {
+		$("input[name='delivery-address'][value='"+selectedAddress+"']").prop('checked', true);
+	} else {
+		$("input[name='delivery-address']").last().prop('checked', true);
+	}
+
+	address.showNewModalAddressLink();
+	address.setSelectedDeliveryAddressCall();
+	address.getDeliveryOptions();
+}
+
+address.defineSelectedBillingAddress = function () {
+	if (address.customerAddresses.length == 0) {
+		return;
+	}
+
+	var selectedAddress = address.getSelectedBillingAddress();
+	if (selectedAddress != null) {
+		$("input[name='billing-address'][value='"+selectedAddress+"']").prop('checked', true);
+	} else {
+		$("input[name='billing-address']").last().prop('checked', true);
+	}
+
+	address.showNewModalAddressLink();
+	address.setSelectedBillingAddressCall();
+}
+
+address.showAddressFormByClick = function () {
+	var selector = ".show-address-form";
+	var event = "click";
+
+	$(document).on(event, selector, function(e) {
+		address.showZipcodeForm();
+		$("#create-address").removeClass("d-none");
+		$("#edit-address").addClass("d-none");
+	});
+}
+
+address.createEditAddressEvent = function () {
+	var selector = ".address-edit";
+	var event = "click";
+
+	$(document).on(event, selector, function(e) {
+		addressWaitingEdition = $(this).attr("data-value");
+		address.verifyPermissionAddressEdit();
+	});
+}
+
+address.verifyPermissionAddressCreate = function () {
+	var callback = 'address.enableCreateAddressForm';
+	checkoutcustomer.verifyCustomerGuest(callback);
+	loading.hide('.personal');
+}
+
+address.enableCreateAddressForm = function (login) {
+	if (login.data.data == true) {
+		checkoutcustomer.showModalLogin();
+		return;
+	}
+
+	address.showAddressFormModal('Novo endere&#231;o', 'endereco/modalcadastro');
+}
+
+address.verifyPermissionAddressEdit = function () {
+	var callback = 'address.enableEditAddressForm';
+	checkoutcustomer.verifyCustomerGuest(callback);
+	loading.hide('.personal');
+}
+
+address.enableEditAddressForm = function (login) {
+	if (checkoutcustomer.blockChangeCnpj) {
+		return;
+	}
+
+	if (login.data.data == true) {
+		checkoutcustomer.showModalLogin();
+		return
+	}
+
+	if (addressWaitingEdition == null) {
+		return;
+	}
+
+	var completeAddress = null;
+	$.each(address.customerAddresses, function(key, value) {
+		if (addressWaitingEdition == value.id) {
+			completeAddress = value;
+		}
+	});
+
+	if (completeAddress == null) {
+		return;
+	}
+
+	address.showAddressFormModal('Alterar endere&#231;o', 'endereco/modalalteracao');
+	address.showZipcodeForm();
+	address.showAddressForm();
+	address.countrySelectListener();
+	address.loadAddressFormByObject(completeAddress);
+	address.blockCorreiosApiAddressInputEditing();
+}
+
+address.loadAddressFormByObject = function(addressObj) {
+	if (addressObj == null) {
+		return;
+	}
+
+	$(".zipcode-form input[name='zipcode']").val(addressObj.cep);
+	$(".zipcode-form select[name='pais']").val(addressObj.pais);
+	$(".address-form input[name='id']").val(addressObj.id);
+	$(".address-form input[name='street']").val(addressObj.logradouro);
+	$(".address-form input[name='number']").val(addressObj.numero);
+	$(".address-form input[name='compl']").val(addressObj.compl);
+	$(".address-form input[name='district']").val(addressObj.bairro);
+	$(".address-form input[name='city']").val(addressObj.cidade);
+	$(".address-form input[name='type']").val(addressObj.tipo);
+
+	if (addressObj.nomeDestinatario) {
+		$(".address-form input[name='receiverName']").val(addressObj.nomeDestinatario);
+	}
+
+	if (addressObj.sobrenomeDestinatario) {
+		$(".address-form input[name='receiverLastName']").val(addressObj.sobrenomeDestinatario);
+	}
+
+	if (addressObj.telefoneDestinatario) {
+		$(".address-form input[name='receiverPhone']").val(addressObj.telefoneDestinatario);
+	}
+
+	if (addressObj.pais === 'BR') {
+		address.hideTextStateInput();
+		address.hideReceiverInfo();
+		address.showSelectState();
+		$(".address-form select[name='state']").val(addressObj.estado);
+	} else {
+		address.showTextStateInput();
+		address.showReceiverInfo();
+		address.hideSelectState();
+		$(".address-form input[name='state']").val(addressObj.estado);
+	}
+}
+
+address.createSendEditAddressEvent = function () {
+	var selector = "#edit-address";
+	var event = "click";
+
+	$(document).on(event, selector, function(e) {
+		var zipcodeValid = validator.isZipcodeFormValid();
+		var addressValid = validator.isAddressValid();
+		if (!zipcodeValid || !addressValid) {
+			return; //Tramento de erro
+		}
+
+		var addressObj = address.createAddressObjectByForm();
+		if (addressObj.id == null || addressObj.id == undefined) {
+			return;
+		}
+
+		var addressType = addressTypeForm;
+
+		if (!addressType) {
+			return;
+		}
+
+		if (addressType == 'delivery') {
+			address.setSelectedDeliveryAddress(addressObj.id);
+		} else if (addressType == 'billing') {
+			address.setSelectedBillingAddress(addressObj.id);
+		}
+
+		var title = addressObj.address.slice(0, 5) + ", "+ addressObj.number +", "+ addressObj.compl.slice(0, 8); 
+		var data = { 
+			act: "alterar",
+			id: addressObj.id,
+			cep: addressObj.zipcode,
+			tipo: addressObj.type,
+			logradouro: addressObj.address,
+			numero: addressObj.number,
+			complemento: addressObj.compl,
+			bairro: addressObj.district,
+			cidade: addressObj.city,
+			estado: addressObj.state,
+			pais: addressObj.country,
+			nomeDestinatario: addressObj.receiverName,
+			sobrenomeDestinatario: addressObj.receiverLastName,
+			telefoneDestinatario: addressObj.receiverPhone,
+			titulo: title
+		};
+
+		if (addressType == 'delivery') {
+			loading.show(deliveryaddressSelector);
+			ajax.enqueue(ajax.POST, urlAddress, data, 'address.handleNewDeliveryAddress');
+		} else if (addressType == 'billing') {
+			loading.show(billingAddressSelector);
+			ajax.enqueue(ajax.POST, urlAddress, data, 'address.handleNewBillingAddress');
+		}
+	});
+}
+
+address.setSelectedDeliveryAddressCall = function () {
+	var addressId = $('input[name="delivery-address"]:checked').val();
+	var addressSelectId = address.getSelectedDeliveryAddress();
+
+	if (addressId == addressSelectId || !addressId) {
+		return;
+	}
+
+	address.setSelectedDeliveryAddress(addressId);
+
+	if ($(pickupservices.deliveryServiceIdSelector).val() != "") {
+		address.checkoutAddressSelected();
+		return;
+	}
+
+	var data = {
+		act: 'selecionarenderecoentrega',
+		id: address.getSelectedDeliveryAddress()
+	};
+
+	loading.show(deliveryaddressSelector);
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'address.handleSelectedAddress');
+}
+
+address.getSelectedDeliveryAddress = function () {
+	if (orderHasList) {
+		var selectedAddressId = address.selected.deliveryAddressId;
+	} else {
+		var selectedAddressId = address.hasCustomerAddress(address.selected.deliveryAddressId) ? address.selected.deliveryAddressId : null;
+	}
+
+	return selectedAddressId;
+}
+
+address.getAddressById = function(id) {
+	id = parseInt(id);
+	if (!address.hasCustomerAddress(id)) {
+		return;
+	}
+
+	var foundAddress = null;
+	$.each(address.customerAddresses, function (key, customerAddress) {
+		if (customerAddress.id != id) {
+			return true;
+		}
+
+		foundAddress = customerAddress;
+		return false;
+	})
+
+	return foundAddress;
+}
+
+address.hasCustomerAddress = function(addressId) {
+	var hasCustomerAddress = false;
+	if (helper.isEmpty(address.customerAddresses) || helper.isEmpty(addressId)) {
+		return hasCustomerAddress;
+	}
+
+	$.each(address.customerAddresses, function (key, customerAddress) {
+		if (customerAddress.id == addressId) {
+			hasCustomerAddress =  true;
+		}
+	})
+
+	return hasCustomerAddress;
+}
+
+address.isInternationalAddress = function (addressId) {
+	var isInternationalAddress = false;
+	if (helper.isEmpty(address.customerAddresses) || helper.isEmpty(addressId)) {
+		return isInternationalAddress;
+	}
+
+	$.each(address.customerAddresses, function (key, customerAddress) {
+		if (customerAddress.id == addressId) {
+			isInternationalAddress = customerAddress.pais != 'BR' ? true : false;
+			return false;
+		}
+	})
+
+	return isInternationalAddress;
+}
+
+address.setSelectedDeliveryAddress = function (addressId) {
+	address.previous.deliveryAddressId = address.selected.deliveryAddressId;
+	address.selected.deliveryAddressId = addressId;
+	$("input[name=enderecoEntrega]").val(addressId);
+	$("input[name=iendrentrega]").val(addressId);
+}
+
+address.handleSelectedAddress = function (response) {
+	loading.hide();
+	if (!helper.isEmpty(response) && response.error) {
+		return;
+	}
+
+	address.checkoutAddressSelected();
+}
+
+address.checkoutAddressSelected = function() {
+	// Atualiza o resumo do pedido
+	checkout.loadOrderValues();
+
+	var selectedAddress = address.getSelectedDeliveryAddress();
+	address.setSelectedDeliveryAddress(selectedAddress);
+
+	if (!address.isInternationalAddress(selectedAddress)) {
+		address.setDeliveryAddressAsBillingAddress();
+	}
+
+	$(document).trigger('checkout.address.selected', [selectedAddress]);
+}
+
+address.getActualDelivery = function() {
+	var delivery = $('input[name="delivery"]:checked').val();
+
+	if (!delivery) {
+		return false;
+	}
+
+	delivery = delivery.split('-');
+
+	return {
+		id : delivery[0],
+		serviceId : delivery[1] ? delivery[1] : ''
+	};
+}
+
+address.setSelectedDeliveryCall = function (reloadDelivery = false) {
+	var delivery = address.getActualDelivery();
+	var deliveryId = delivery ? delivery.id : false;
+	var deliveryServiceId = delivery ? delivery.serviceId : false;
+	var deliverySelectId = address.getSelectedDelivery();
+	var deliverySelectServiceId = address.getSelectedDeliveryService();
+
+	if (!reloadDelivery && (deliveryId == deliverySelectId) && (deliveryServiceId == deliverySelectServiceId)) {
+		return;
+	}
+
+	if (!deliveryId) {
+		return;
+	}
+
+	address.setSelectedDelivery(deliveryId);
+	var selectedAddress = address.getSelectedDeliveryAddress();
+	if (!selectedAddress) {
+		return;
+	}
+
+	var pickupSelectedAddress = pickupservices.getSelectedAddressId(deliveryServiceId);
+
+	var data = {
+		act: 'aplicar',
+		endereco: selectedAddress,
+		enderecoRetirada: pickupSelectedAddress,
+		servicoRetirada : deliveryServiceId,
+		frete: address.getSelectedDelivery()
+	};
+
+	loading.show(deliveryaddressSelector);
+	ajax.enqueue(ajax.POST, urlDelivery, data, 'address.handleSelectedDelivery');
+}
+
+address.getSelectedDelivery = function () {
+	var selectedDeliveryId = address.hasDelivery(address.selected.deliveryId) ? address.selected.deliveryId : null;
+	return selectedDeliveryId;
+}
+
+address.getSelectedDeliveryService = function () {
+	var selectedDeliveryServiceId = address.hasDelivery(address.selected.deliveryId) ? address.selected.deliveryServiceId : null;
+	return selectedDeliveryServiceId;
+}
+
+address.hasDelivery = function (deliveryId) {
+	var hasDelivery = false;
+	if (helper.isEmpty(address.deliveries) || helper.isEmpty(deliveryId)){
+		return hasDelivery;
+	}
+
+	$.each(address.deliveries, function (key, calculatedDelivery) {
+		if (calculatedDelivery.id == deliveryId) {
+			hasDelivery =  true;
+		}
+	})
+
+	return hasDelivery;
+}
+
+address.setSelectedDelivery = function (deliveryId, setPreviousDelivery) {
+	setPreviousDelivery = typeof(setPreviousDelivery) === 'undefined' ? true : setPreviousDelivery;
+	if (setPreviousDelivery) {
+		address.previous.deliveryId = address.selected.deliveryId;
+	}
+
+	var delivery = address.getActualDelivery();
+	var deliveryServiceId = delivery.serviceId;
+	var deliveryServiceAddress = deliveryServiceId ? pickupservices.getSelectedAddressId(deliveryServiceId) : null;
+
+	address.selected.deliveryId = deliveryId;
+	address.selected.deliveryServiceId = deliveryServiceId;
+	address.setDeliveryServiceAddress(deliveryServiceAddress);
+
+	$("input[name=freteEntrega]").val(deliveryId);
+	$("input[name=ifrete]").val(deliveryId);
+	$(pickupservices.deliveryServiceIdSelector).val(deliveryServiceId);
+}
+
+address.setDeliveryServiceAddress = function(deliveryServiceAddress) {
+	address.selected.deliveryServiceAddress = deliveryServiceAddress;
+}
+
+/**
+ * Return storage item without a specific delivery
+ * @param {object} storageItemDeliveries
+ * @param {number} deliverySelected
+ * @returns {object|null}
+ */
+address.getStorageItemWithoutDelivery = function(storageItemDeliveries, deliverySelected) {
+	const itemsNumber = 1;
+
+	let removeKey = null;
+
+	$.each(storageItemDeliveries, function(key, value) {
+		if (deliverySelected == value.id) {
+			removeKey = key;
+		}
+	});
+
+	if (removeKey == null) {
+		return null;
+	}
+
+	storageItemDeliveries.splice(removeKey, itemsNumber);
+
+	return storageItemDeliveries;
+}
+
+/**
+ * Remove a specific delivery from the local storage
+ * @param {object} storageItemDeliveries
+ * @param {number} deliverySelected
+ * @returns {boolean}
+ */
+address.removeDeliveryFromLocalStorage = function(selectedDelivery) {
+	if (selectedDelivery <= 0) {
+		return false;
+	}
+
+	let selectedAddress = address.getSelectedDeliveryAddress();
+	let storageKey = `deliveries-${selectedAddress}`;
+
+	if (!address.storageService.has(storageKey)) {
+		return false;
+	}
+
+	storageItem = address.storageService.fetch(storageKey);
+
+	let storageItemDeliveries = storageItem.value.deliveries;
+
+	storageItemDeliveries = address.getStorageItemWithoutDelivery(storageItemDeliveries, selectedDelivery);
+
+	if (!storageItemDeliveries) {
+		return false;
+	}
+
+	let saved = address.saveDeliveriesOnLocalStorage(storageItemDeliveries);
+
+	return saved;
+}
+
+address.handleSelectedDelivery = function (response) {
+	loading.hide();
+	if (response.error) {
+		let selectedDelivery = address.getSelectedDelivery();
+		address.removeDeliveryFromLocalStorage(selectedDelivery);
+
+		// Clear selected delivery
+		address.setSelectedDelivery(null);
+		$('input[name="delivery"]:checked').prop('checked', false); 
+		address.hideCompleteAddressButton();
+
+		var header = 'Aten&ccedil;&atilde;o!';
+		var title = 'N&#227;o foi poss&#237;vel selecionar este frete! <br><br>';
+		var message = response.message || 'Selecione outro frete ou tente novamente mais tarde';
+
+		ajaxutils.showAlertModal(title, message, header, null, true);
+		return;	
+	}
+
+	var delivery = address.getActualDelivery();
+	address.setSelectedDelivery(delivery.id, false);
+	checkout.loadOrderValues();
+
+	var delivery = address.getDeliveryById(delivery.id);
+	$(document).trigger('checkout.delivery.selected', [delivery]);
+}
+
+address.showZipcodeForm = function () {
+	var addressForm =  ".zipcode-form";
+	$(".zipcode-form input[name='zipcode']").val("");
+	address.cleanAddressForm();
+	address.cleanDeliveryAddressRadioCheck();
+	address.cleanBillingAddressRadioCheck();
+	$(addressForm).removeClass("d-none");
+	$(addressForm).focus();
+	address.hideDeliveryOptions();
+}
+
+address.noNumberListener = function (addressNumberInput) {
+	addressNumberInput = addressNumberInput || '.address-form input[name=\'number\']';
+	var noNumberCheckboxSelector = '#no-number';
+
+	$(noNumberCheckboxSelector).on('change', function(e) {
+		if ($(this).prop('checked')) {
+			$(addressNumberInput).val('S/N');
+
+			$(addressNumberInput).prop('readonly', true);
+		} else if ($(addressNumberInput).prop('readonly')) {
+			$(addressNumberInput).val('');
+			$(addressNumberInput).prop('readonly', false);
+		}
+
+		validator.addressValidator();
+	})
+}
+
+address.countrySelectListener = function () {
+	var countrySelector = $('#pais');
+
+	countrySelector.on('change', function (e) {
+		if (countrySelector.find(':selected').val() !== 'BR') {
+			address.showAddressForm();
+			address.removeZipCodeMask();
+			address.removePhoneMask();
+			address.showTextStateInput();
+			address.showReceiverInfo();
+			address.hideSelectState();
+		} else {
+			address.hideTextStateInput();
+			address.hideReceiverInfo();
+			address.showSelectState();
+			address.addZipCodeMask();
+			address.addPhoneMask();
+	
+			zipcode = $('.zipcode-form input').val();
+			if (helper.isEmpty(zipcode) || zipcode.indexOf('_') >= 0) {
+				return;
+			}
+
+			if (zipcode.length != 9) {
+				return;
+			}
+
+			address.checkZipcode(zipcode);
+		}
+
+		validator.addressValidator();
+		validator.zipcodeValidator();
+	})
+}
+
+address.changeElementAttribute = function (selector, action, value) {
+	switch (action.toLowerCase()) {
+		case 'disabled':
+			$(selector).attr(action, value);
+			break;
+		default:
+			console.log('invalid action: ' + action + ', ' + selector);
+			break;
+	}
+}
+
+address.showCountrySelector = function () {
+	var countryDivSelector = '.countryDivSelect';
+
+	if ($(countryDivSelector).hasClass('d-none')) {
+		$(countryDivSelector).removeClass('d-none');
+	}
+}
+
+address.hideCountrySelector =  function () {
+	var countryDivSelector = '.countryDivSelect';
+
+	if (!$(countryDivSelector).hasClass('d-none')) {
+		$(countryDivSelector).addClass('d-none');
+	}
+}
+
+address.showTextStateInput =  function () {
+	var textStateSelector = $('.textState');
+
+	if (textStateSelector.hasClass('d-none')) {
+		textStateSelector.removeClass('d-none');
+	}
+
+	if ($('#state-error').hasClass('d-none')) {
+		$('#state-error').removeClass('d-none');
+	}
+}
+
+address.hideTextStateInput = function () {
+	var textStateInputSelector = $('.textState');
+
+	if (!textStateInputSelector.hasClass('d-none')) {
+		textStateInputSelector.addClass('d-none');
+	}
+
+	if (!$('#state-error').hasClass('d-none')) {
+		$('#state-error').addClass('d-none');
+	}
+}
+
+address.hideReceiverInfo = function () {
+	var receiverInfo = $('.receiverInfo');
+	var showReceiverData = $(address.showReceiverDataSelector).val() == 's';
+
+	if (!receiverInfo.hasClass('d-none') && !showReceiverData) {
+		receiverInfo.addClass('d-none');
+	}
+}
+
+address.countrySelectListener = function() {
+	if ($(address.countrySelector).length == 0) {
+		return;
+	}
+
+	$(address.countrySelector).on('change', function (e) {
+		address.customerSelectedCountry();
+	});
+}
+
+address.customerSelectedCountry = function() {
+	var addressCountry = $(address.countrySelector).val();
+	if (addressCountry == 'BR' || addressCountry == undefined) {
+		address.hideReceiverInfo();
+	} else {
+		address.showReceiverInfo();
+	}
+}
+
+address.hideSelectState = function () {
+	var selectStateSelector = '.selectState';
+
+	if (!$(selectStateSelector).hasClass('d-none')) {
+		$(selectStateSelector).addClass('d-none');
+	}
+}
+
+address.showSelectState = function () {
+	var selectStateSelector = $('.selectState');
+
+	if (selectStateSelector.hasClass('d-none')) {
+		selectStateSelector.removeClass('d-none');
+	}
+}
+
+address.showReceiverInfo = function () {
+	var receiverInfo = $('.receiverInfo');
+
+	if (receiverInfo.hasClass('d-none')) {
+		receiverInfo.removeClass('d-none');
+	}
+}
+
+address.showAddressForm = function () {
+	var addressForm =  ".address-form";
+	$(addressForm).removeClass("d-none");
+}
+
+address.hideAddressForm = function () {
+	var addressForm =  ".address-form";
+	$(addressForm).addClass("d-none");
+}
+
+address.hideDeliveryAddressListContent= function () {
+	var addressContent =  "#address-list-content";
+	$(addressContent).addClass("d-none");
+}
+
+address.hideBillingAddressContainerList = function () {
+	$(billingAddressContainerList).addClass("d-none");
+}
+
+address.showBillingAddressContainerList = function () {
+	$(billingAddressContainerList).removeClass("d-none");
+}
+
+address.hideBillingAddressContainer = function () {
+	$(billingAddressContainer).addClass("d-none");
+}
+
+address.showBillingAddressContainer = function () {
+	$(billingAddressContainer).removeClass("d-none");
+}
+
+address.hideZipcodeForm = function () {
+	var addressForm =  ".zipcode-form";
+	$(addressForm).addClass("d-none");
+}
+
+address.hideAddressValidating = function() {
+	$(addressValidating).addClass("d-none");
+}
+
+address.showAddressValidating = function() {
+	$(addressValidating).removeClass("d-none");
+}
+
+address.hideAddressWaitingInfo = function() {
+	var infoElement = ".address.waiting-info";
+	$(infoElement).addClass("d-none");
+}
+
+address.hideAddressValidated = function() {
+	$(addressValidated).addClass("d-none");
+}
+
+address.showAddressValidated = function() {
+	$(addressValidated).removeClass("d-none");
+}
+
+address.showDeliveryOptions = function () {
+	$(".delivery-options-container").removeClass("d-none");
+}
+
+address.hideDeliveryOptions = function () {
+	$(".delivery-options-container").addClass("d-none");
+}
+
+address.showCompleteAddressButton = function () {
+	$("#completeAddressStep").removeClass("d-none");
+}
+
+address.hideCompleteAddressButton = function () {
+	$("#completeAddressStep").addClass("d-none");
+}
+
+address.hideNewModalAddressLink = function () {
+	var link = "span[data-show-new-address-form-modal]";
+	$(link).css("visibility", "hidden");
+}
+
+address.showNewModalAddressLink = function () {
+	var link = "span[data-show-new-address-form-modal]";
+	$(link).css("visibility", "visible");
+}
+
+address.getAddressByCnpj = async function(login) {
+	if (login.data.data == true) {
+		checkoutcustomer.showModalLogin();
+		return;
+	}
+
+	loading.show();
+
+	const cnpj = customerLoadedData?.customer?.cnpj;
+
+	if (!cnpj) {
+		alert('Não foi possível encontrar seu cnpj, por favor, verifique seus dados e tente novamente.');
+		loading.hide();
+		return;
+	}
+
+	const json = await customerPanel.getCompanyDataByCnpj(cnpj);
+	
+	if (json.error) {
+		alert(json.message);
+		loading.hide();
+		return;
+	}
+
+	const companyData = json?.company;
+	const address = json?.address;
+	const registrations = json?.registrations;
+
+	if (!companyData || !address) {
+		alert('Não foi possível encontrar os dados da empresa com o CNPJ informado');
+		loading.hide();
+		return;
+	}
+
+	let addressObj = {};
+	addressObj.cep = address?.zip?.replace(/(\d{5})(\d{3})/, '$1-$2');
+	addressObj.logradouro = address?.street;
+	addressObj.numero = address?.number;
+	addressObj.compl = address?.details ? address?.details.substring(0, 30) : null;
+	addressObj.bairro = address?.district;
+	addressObj.cidade = address?.city;
+	addressObj.estado = address?.state;
+	addressObj.pais = 'BR';
+	addressObj.tipo = 'trabalho';
+	addressObj.id = null;
+
+	await address.enableCreateAddressForm(login, false);
+	address.loadAddressFormByObject(addressObj);
+
+	loading.hide();
+	
+	$('.new-address-form-modal input, .new-address-form-modal select').attr("readonly", true);
+}
+
+address.eventGetAddressByCnpj = function() {
+	$('[data-generate-new-address-by-cnpj]').on('click', function() {
+		checkoutcustomer.verifyCustomerGuest("address.getAddressByCnpj");
+	});
+}
+
+address.cleanBillingAddressRadioCheck = function () {
+	var $inputs = $(".billing-address-list").find("input[name='billing-address']");
+
+	$inputs.each(function(index,value) {
+		$(this).prop('checked', false);
+	});
+}
+
+address.cleanDeliveryAddressRadioCheck = function () {
+	var $inputs = $(".address-list").find("input[name='delivery-address']");
+
+	$inputs.each(function(index,value) {
+		$(this).prop('checked', false);
+	});
+}
+
+address.cleanAddressForm = function () {
+	$(".address-form input[name='street']").val("");
+	$(".address-form input[name='district']").val("");
+	$(".address-form input[name='city']").val("");
+	$(".address-form select[name='state']").val("");
+	$(".address-form input[name='number']").val("");
+	$(".address-form input[name='number']").prop('readonly', false);
+	$(".address-form input[name='compl']").val("");
+	$('.address-form #no-number').prop('checked', false);
+}
+
+address.loadAddressDataByZipcode = function () {
+	var selector = ".zipcode-form input";
+	var event = "keyup input";
+
+	$(document).on(event, selector, function(e) {
+		var zipcodeValid = validator.isZipcodeFormValid();
+		if (!zipcodeValid) {
+			return;
+		}
+
+		countrySelector = $('.new-address-form-modal #pais');
+		country = countrySelector.find(':selected').val();
+		if (country && country !== 'BR') {
+			return;
+		}
+
+		var zipcode = $(selector).val();
+		if (zipcode.length != 9) {
+			return;
+		}
+
+		if (helper.isEmpty(zipcode) || zipcode.indexOf('_') >= 0) {
+			return;
+		}
+
+		address.showAddressForm();
+		address.cleanAddressForm();
+		loading.show('.address-form');
+		address.checkZipcode(zipcode);
+	});
+}
+
+address.checkZipcode = function (zipcode) {
+	ajax.enqueue(
+		ajax.GET,
+		urlSigep,
+		{
+			act: 'consultarcep',
+			cep: zipcode
+		},
+		'address.handleAddressDataByZipcodeInCorreiosService'
+	);
+}
+
+address.loadAddressDataByZipcodeInViaCepService = function() {
+	var selector = ".zipcode-form input";
+	var zipcode = $(selector).val();
+
+	$.getJSON("//viacep.com.br/ws/"+ zipcode +"/json/?callback=?", function(data) {
+		if (!("erro" in data)) {
+			$(".address-form input[name='street']").val(data.logradouro);
+			$(".address-form input[name='district']").val(data.bairro);
+			$(".address-form input[name='city']").val(data.localidade);
+			$(".address-form select[name='state']").val(data.uf);
+			$(".address-msg").empty();
+			$(".address-form input[name='number']").focus();
+
+			loading.hide();
+		} else {
+			$("[name=zipcode]").removeClass("form-control zipcode valid");
+			$("[name=zipcode]").addClass("form-control zipcode error");
+			$("#zipcode-error").html("Não encontramos seu CEP, digite um CEP válido");
+
+			address.hideAddressForm();
+			loading.hide();
+		}
+	});
+}
+
+address.handleAddressDataByZipcodeInCorreiosService = function(data) {
+	let blockAddressEditingInput = $(".address-form input[name='blockAddressEditing']");
+	let blockAddressEditing = blockAddressEditingInput.length && blockAddressEditingInput.val().toLowerCase() == 's';
+
+	if (!data.error
+		&& !data.data.error
+		&& data.data.logradouro
+		&& data.data.cidade
+		&& data.data.estado
+	) {
+		let streetInput = $(".address-form input[name='street']");
+		let districtInput = $(".address-form input[name='district']");
+		let cityInput = $(".address-form input[name='city']");
+		let stateInput = $(".address-form select[name='state']");
+
+		streetInput.val(data.data.logradouro);
+		districtInput.val(data.data.bairro);
+		cityInput.val(data.data.cidade);
+		stateInput.val(data.data.estado);
+
+		if (blockAddressEditing) {
+			streetInput.prop('readonly', true);
+			cityInput.prop('readonly', true);
+			stateInput.prop('disabled', true);
+
+			if (data.data.bairro) {
+				districtInput.prop('readonly', true);
+			}
+		}
+
+		$(".address-msg").empty();
+		$(".address-form input[name='number']").focus();
+
+		loading.hide();
+	} else if (!data.error && !data.data.error && data.data.message) {
+		$("[name=zipcode]").removeClass("form-control zipcode valid");
+		$("[name=zipcode]").addClass("form-control zipcode error");
+		$("#zipcode-error").html(
+			"Não encontramos seu CEP na base de dados dos Correios, digite um CEP válido."
+		);
+
+		address.hideAddressForm();
+		loading.hide();
+	} else {
+		address.loadAddressDataByZipcodeInViaCepService();
+	}
+}
+
+address.createAddressObjectByForm = function() {
+	var addressObj = new Object();
+	var addressNumberVal = $(".address-form input[name='number']").val();
+
+	var zipcode = $(".zipcode-form input").val();
+	var type = $(".address-form input[name='type']").val();
+	var id = $(".address-form input[name='id']").val();
+	var street = $(".address-form input[name='street']").val();
+	var number = addressNumberVal == 0 ? 'S/N' : addressNumberVal;
+	var compl = $(".address-form input[name='compl']").val();
+	var district = $(".address-form input[name='district']").val();
+	var city = $(".address-form input[name='city']").val();
+	var country = $('#pais').find(":selected").val() ? $('#pais').find(":selected").val() : 'BR';
+	var isInternationalAddress = country === 'BR' ? false : true;
+	var state = isInternationalAddress ? $(".address-form input[name='state']").val() : $(".address-form select[name='state'] option:selected").val();
+
+	var receiverName = $(".address-form input[name='receiverName']").val();
+	var receiverLastName = $(".address-form input[name='receiverLastName']").val();
+	var receiverPhone = $(".address-form input[name='receiverPhone']").val();
+
+	addressObj.zipcode = zipcode;
+	addressObj.type = type;
+	addressObj.id = id;
+	addressObj.address = street;
+	addressObj.number = number;
+	addressObj.compl = compl;
+	addressObj.district = district;
+	addressObj.city = city;
+	addressObj.state = state;
+	addressObj.country = country;
+	addressObj.receiverName = receiverName;
+	addressObj.receiverLastName = receiverLastName;
+	addressObj.receiverPhone = receiverPhone;
+
+	return addressObj;
+}
+
+address.createAddress = function () {
+	var selector = "#create-address";
+	var event = "click";
+
+	$(document).on(event, selector, function(e) {
+		var zipcodeValid = validator.isZipcodeFormValid();
+		var addressValid = validator.isAddressValid();
+		if (!zipcodeValid || !addressValid) {
+			return; //Tramento de erro
+		}
+
+		var addressType = addressTypeForm;
+
+		if (!addressType) {
+			return;
+		}
+
+		if (addressType == 'delivery') {
+			address.setSelectedDeliveryAddress(null);
+		} else if (addressType == 'billing') {
+			address.setSelectedBillingAddress(null);
+		}
+
+		var addressObj = address.createAddressObjectByForm();
+		var title = addressObj.address.slice(0, 5) + ", "+ addressObj.number +", "+ addressObj.compl.slice(0, 8); 
+		var data = { 
+			act: "cadastrar", 
+			cep: addressObj.zipcode,
+			logradouro: addressObj.address,
+			numero: addressObj.number,
+			complemento: addressObj.compl,
+			bairro: addressObj.district,
+			cidade: addressObj.city,
+			estado: addressObj.state,
+			pais: addressObj.country,
+			nomeDestinatario: addressObj.receiverName,
+			sobrenomeDestinatario: addressObj.receiverLastName,
+			telefoneDestinatario: addressObj.receiverPhone,
+			titulo: title
+		};
+
+		if (addressType == 'delivery') {
+			loading.show(deliveryaddressSelector);
+			checkoutSetup.createAddress(data, 'address.handleNewDeliveryAddress');
+		} else if (addressType == 'billing') {
+			loading.show(billingAddressSelector);
+			checkoutSetup.createAddress(data, 'address.handleNewBillingAddress');
+		}
+	});
+}
+
+address.handleNewDeliveryAddress = function (response) {
+	loading.hide();
+	if (response.error) {
+		var messageResponse = 'message' in response ? response.message : 'Seu endere&#231;o  j&#225; est&#225; associado a uma compra';
+		var msg = '';
+
+		if (typeof(messageResponse) === 'object') {
+			$.each(messageResponse, function (keyName, errorMessages) {
+				msg += 'O campo ' + keyName + ' ';
+				if (errorMessages instanceof Array) {
+					msg += errorMessages.join(', ').toLowerCase();
+				} else {
+					msg += errorMessages;
+				}
+				msg += '<br>'
+			});
+		}
+
+		msg = msg || messageResponse;
+		address.hideCompleteAddressButton();
+		$(modalAddressForm).modal('hide');
+
+		$(modalAddressForm).on('hidden.bs.modal', function () {
+			ajaxutils.showAlertModal('', msg, 'Oops! aconteceu algo inesperado'); 
+			$(modalAddressForm).off('hidden.bs.modal');
+		});
+		return;
+	}
+
+	var newAddress = response.data.data.id || null;
+	address.setSelectedDelivery(null);
+
+	$('input[name="delivery"]:checked').prop('checked', false); 
+	address.hideCompleteAddressButton();
+
+	address.removeLocalStorageDeliveries(newAddress);
+	address.hideZipcodeForm();
+	address.hideAddressForm();
+	address.initialize();
+	address.setSelectedDeliveryAddressCall();
+
+	$(addressDoesNotExistMessage).addClass('d-none');
+	$(modalAddressForm).modal('hide');
+
+	$(document).trigger('checkout.address.created', [newAddress]);
+}
+
+address.selectedDeliveryAddress = function () {
+	var selector = "input[name='delivery-address']";
+	var event = "change";
+
+	$(document).on(event, selector, function(e) {
+		address.setSelectedDelivery(null);
+		address.hideZipcodeForm();
+		address.hideAddressForm();
+
+		var addressId = $(this).val();
+		checkoutSetup.loadChangeSelectedDeliveryAddressData(addressId);
+	});
+}
+
+address.getDeliveryOptions = function () {
+	var selectedAddress = address.getSelectedDeliveryAddress();
+	if (!selectedAddress) {
+		return;
+	}
+
+	var deliveries = address.checkLocalStorageDeliveries(selectedAddress);
+	deliveries = false; // Removendo resultado do local storage para sempre consultar novamente
+
+	if (!deliveries) {
+		var clientCanGroupDelivery = $(address.clientCanGroupDeliverySelector).val() == 's';
+		var groupDeliveryDefault = $(address.groupDeliveryDefaultSelector).val() == 's';
+
+		var group = clientCanGroupDelivery && groupDeliveryDefault;
+
+		address.fetchDeliveriesByAddress(selectedAddress, group);
+		return;
+	}
+
+	address.setDeliveries(deliveries);
+}
+
+/**
+ * Fetch deliveries by address id
+ * @param {number} addressId 
+ */
+address.fetchDeliveriesByAddress = function (addressId, group = false, forceFetch = false) {
+	if (helper.isEmpty(addressId) || !helper.isNumeric(addressId)) {
+		console.error('N&#227;o foi fornecido nenhum id');
+		return;
+	}
+
+	if (addressId == address.previous.searchedDeliveryAddressId && !forceFetch) {
+		return;
+	}
+
+	address.previous.searchedDeliveryAddressId = addressId;
+
+	var data = {
+		act: 'listar',
+		endereco: addressId,
+		group: group
+	};
+
+	loading.show(deliveryaddressSelector);
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlDelivery, data, 'address.handleFetchedDeliveries', 'listarFretes');
+}
+
+/**
+ * Handle fetched deliveries
+ * @param {object} response
+ */
+address.handleFetchedDeliveries = function (response) {
+	loading.hide();
+	if (response.error || !response.data.data.length) {
+		var message = response.message ? response.message : null;
+		address.showFetchErrorDeliveriesMessage(message);
+		address.clearDeliveries();
+		return;
+	}
+
+	var deliveries = response.data.data;
+	address.saveDeliveriesOnLocalStorage(deliveries);
+	address.setDeliveries(deliveries);
+
+	if (address.selected.deliveryServiceAddress) {
+		pickupservices.loadDeliveryAddress(address.selected.deliveryServiceAddress);
+	}
+}
+
+/**
+ * Show message to group/split deliveries
+ */
+address.handleCanGroupDeliveries = function () {
+	var showMessage = function (e, deliveries) {
+		var canGroupOrSplit = address.canGroupOrSplitDeliveries(deliveries);
+
+		if (canGroupOrSplit['canGroup']) {
+			$(canGroupDeliveriesMessage).removeClass('d-none');
+			$(canSplitDeliveriesMessage).addClass('d-none');
+
+			$('[data-can-split-deliveries-message]').html('');
+			$('[data-can-group-deliveries-message]').html('');
+			var tpl = template.getTemplate('frete/mensagemagruparentregas');
+			$('[data-can-group-deliveries-message]').append(tpl);
+		} else if (canGroupOrSplit['canSplit']) {
+			$(canGroupDeliveriesMessage).addClass('d-none');
+			$(canSplitDeliveriesMessage).removeClass('d-none');
+
+			$('[data-can-split-deliveries-message]').html('');
+			$('[data-can-group-deliveries-message]').html('');
+			var tpl = template.getTemplate('frete/mensagemsepararentregas');
+			$('[data-can-split-deliveries-message]').append(tpl);
+		}
+	}
+
+	$(document).on('checkout.deliveries.loaded', showMessage);
+}
+
+address.canGroupOrSplitDeliveries = function (deliveries) {
+	var canGroup = false;
+	var canSplit = false;
+
+	for (let i = 0; i < deliveries.length; i++) {
+		var entregas = deliveries[i].entregas;
+
+		for (let j = 0; j < entregas.length; j++) {
+			if (entregas[j].podeAgruparEntrega == true) {
+				canGroup = true;
+				break;
+			}
+
+			if (entregas[j].entregaAgrupada == true) {
+				canSplit = true;
+				break;
+			}
+		}
+
+		if (canGroup == true || canSplit == true) {
+			break;
+		}
+	}
+
+	return {
+		canGroup: canGroup,
+		canSplit: canSplit
+	};
+}
+
+address.handleGroupDeliveries = function () {
+	$(document).on('click', groupDeliveriesMessage, function() {
+		var selectedAddress = address.getSelectedDeliveryAddress();
+		if (!selectedAddress) {
+			return;
+		}
+
+		address.fetchDeliveriesByAddress(selectedAddress, group = true, forceFetch = true);
+		if (address.getSelectedDelivery()) {
+			address.setSelectedDeliveryCall(true);
+		}
+	});
+}
+
+address.handleSplitDeliveries = function () {
+	$(document).on('click', splitDeliveriesMessage, function() {
+		var selectedAddress = address.getSelectedDeliveryAddress();
+		if (!selectedAddress) {
+			return;
+		}
+
+		address.fetchDeliveriesByAddress(selectedAddress, group = false, forceFetch = true);
+		if (address.getSelectedDelivery()) {
+			address.setSelectedDeliveryCall(true);
+		}
+	});
+}
+
+/**
+ * Save fetched deliveries on localStorage
+ * @param {object} deliveries 
+ * @returns {boolean}
+ */
+address.saveDeliveriesOnLocalStorage = function (deliveries) {
+	if (helper.isEmpty(deliveries)) {
+		return false;
+	}
+
+	var expiration = 30 * 60 * 1000;
+	var selectedAddress = address.getSelectedDeliveryAddress();
+	var storagekey = 'deliveries-' + selectedAddress;
+	var weight = checkout.order.peso || 0;
+
+	var data = {
+		weight,
+		deliveries,
+	};
+
+	return address.storageService.save(storagekey, data, expiration);
+}
+
+/**
+ * Check if exists stored delivery by address id
+ * If exists, return the array of deliveries, otherwise, null
+ * @param {number} addressId 
+ * @returns {(Array|null)}
+ */
+address.checkLocalStorageDeliveries = function (addressId) {
+	if (helper.isEmpty(addressId) || !helper.isNumeric(addressId)) {
+		return null;
+	}
+
+	var storagekey = 'deliveries-' + addressId;
+	if (!address.storageService.has(storagekey)) {
+		return null;
+	}
+
+	var storageItem = address.storageService.fetch(storagekey);
+	if (!storageItem || !('value' in storageItem)) {
+		return null;
+	}
+
+	var dataStored = storageItem.value;
+	if (!('weight' in dataStored) || !dataStored.weight) {
+		return null;
+	} else if (!('deliveries' in dataStored) || !(dataStored.deliveries instanceof Array)) {
+		return null;
+	}
+
+	var weight = dataStored.weight;
+	var orderWeight = checkout.order.peso || 0;
+
+	if (weight != orderWeight) {
+		return null;
+	}
+
+	return dataStored.deliveries;
+}
+
+/**
+ * Removed deliveries by address
+ * @param {number} addressId 
+ * @returns {(true|null)}
+ */
+address.removeLocalStorageDeliveries = function (addressId) {
+	var storagekey = 'deliveries-' + addressId;
+	if (!address.storageService.has(storagekey)) {
+		return null;
+	}
+
+	var removed = address.storageService.remove(storagekey);
+	if (!removed) {
+		return null;
+	}
+
+	return true;
+}
+
+address.setDeliveries = function(deliveries) {
+	if (helper.isEmpty(deliveries)) {
+		address.showFetchErrorDeliveriesMessage();
+		address.clearDeliveries();
+		return;
+	}
+
+	// Limpar fretes indisponíveis
+	var availableDeliveries = [];
+
+	$.each(deliveries, function(key, value) {
+		if (value.disponivel) {
+			availableDeliveries.push(value);
+		}
+	});
+
+	if (helper.isEmpty(availableDeliveries)) {
+		address.showEmptyDeliveriesMessage();
+		return;
+	}
+
+	address.deliveries = [];
+	$.each(availableDeliveries, function(key, value) {
+		address.deliveries.push(address.formatDelivery(value));
+	});
+
+	if (address.deliveries.length > 0) {
+		address.fillDeliveries();
+
+		if (checkoutcustomer.blockChangeCnpj) {
+			$(".editAddress").addClass("d-none");
+			$(".newAddress").addClass("d-none");
+		}
+
+		$(document).trigger('checkout.deliveries.loaded', [address.deliveries]);
+	}
+}
+
+address.formatDelivery = function (data){
+	if (typeof(data) === 'undefined' || data.length == 0) {
+		return;
+	}
+	var deliveryObject = {};
+
+	deliveryObject.id = data.id || 0;
+	deliveryObject.nome = data.nome || ' ';
+	deliveryObject.descricao = data.descricao || false;
+	deliveryObject.retirada = data.retirada || false;
+	deliveryObject.combinar = data.combinar == "1" ? true : false;
+	deliveryObject.desconto = data.desconto || 0;
+	deliveryObject.prazo = data.prazo || 0;
+	deliveryObject.valor = data.valor || 0;
+	deliveryObject.prazoSeparacao = data.prazoSeparacao;
+	deliveryObject.valorCalculado = data.valorCalculado || 0;
+	deliveryObject.valorExibido = helper.moneyFormat(data.valor);
+	deliveryObject.entregas = [];
+	deliveryObject.exibirPrazoCheckout = data.exibirPrazoCheckout;
+
+	if (deliveryObject.combinar) {
+		deliveryObject.valorExibido = 'A combinar';
+	}
+
+	if (data.serviceId != '' && data.id != LOCKER_ID && data.id != CLIQUERETIRE_ID) {
+		deliveryObject.id += `-${data.serviceId}`;
+	}
+
+	$.each(data.entregas, function(key, value) {
+		var deliveryItem = {};
+		deliveryItem.peso = value.peso || 0;
+		deliveryItem.valor = helper.moneyFormat(value.valor);
+		deliveryItem.dataEnvio = value.dataEnvio || 0;
+		deliveryItem.dataEnvioFormatada = value.dataEnvioFormatada || null;
+		deliveryItem.podeAgruparEntrega = value.podeAgruparEntrega || false;
+		deliveryItem.entregaAgrupada = value.entregaAgrupada || false;
+		deliveryItem.itens = value.itens || [];
+		deliveryItem.prazoProducao = value.prazoProducao;
+
+		deliveryObject.entregas.push(deliveryItem);
+	});
+
+	return deliveryObject;
+}
+
+/*
+ * Clear calculated deliveries
+ */
+address.clearDeliveries = function() {
+	if (address.deliveries.length == 0) {
+		return;
+	}
+
+	address.deliveries = [];
+	address.hideDeliveryOptions();
+	$(document).trigger('checkout.deliveries.cleared');
+
+	let addressId = address.getSelectedDeliveryAddress();
+	if (addressId && addressId > 0) {
+		address.removeLocalStorageDeliveries(addressId);
+	}
+}
+
+/**
+ * Show an alert modal, with an empty delivery message
+ */
+address.showEmptyDeliveriesMessage = function () {
+	var title = 'C&#225;lculo de frete';
+	var header = 'Aten&ccedil;&atilde;o!';
+	var message = 'N&#227;o existe op&#231;&#227;o de frete dispon&#237;vel para o seu cep ou produto escolhido. <br><br>';
+	message += 'Entre em contanto com nossa <b>central de atendimento</b><br>';
+
+	ajaxutils.showAlertModal(title, message, header, null, true);	
+}
+
+/**
+ * Show an alert modal, with an error delivery fetch message and clear deliveries
+ */
+address.showFetchErrorDeliveriesMessage = function (message) {
+	var header = 'Aten&ccedil;&atilde;o!';
+	var title = 'N&#227;o foi poss&#237;vel calcular os fretes! <br><br>';
+	var message = message ? message : 'Selecione outro endere&ccedil;o ou tente novamente mais tarde';
+
+	ajaxutils.showAlertModal(title, message, header, null, true);
+}
+
+/**
+ * Check if delivery was updated nothing is done,
+ * otherwise clear and trigger the delivery selection
+ * @param {object} response
+ */
+address.checkDeliveryUpdate = function(response, showShippingErrorModal = true) {
+	if (helper.isEmpty(response)) {
+		return;
+	} else if (response.error) {
+		return;
+	} else if (!'data' in response) {
+		return;
+	} else if (!'data' in response.data) {
+		return;
+	} else if (!'freteAtualizado' in response.data.data) {
+		return;
+	}
+
+	var updated = response.data.data.freteAtualizado;
+	if (updated) {
+		return;
+	}
+
+	// Clear delivery Selection
+	address.setSelectedDelivery(null);
+
+	// Trigger delivery selection
+	$('#change-select-address-delivery').click();
+
+	if (!showShippingErrorModal) {
+		return;
+	}
+
+	// Show message
+	var header = 'Aten&ccedil;&atilde;o!';
+	var title = 'N&#227;o foi poss&#237;vel atualizar o seu frete! <br><br>';
+	var message = 'Altere o seu endere&ccedil;o ou selecione outro frete!</b><br>';
+	checkoutPayment.selectDefaultPayment();
+	checkoutPayment.actualPaymentMethod = undefined;
+	checkoutPayment.previousPaymentMethod = undefined;
+
+	ajaxutils.showAlertModal(title, message, header, null, true);
+}
+
+address.getDeliveryById = function(deliveryId) {
+	if (address.deliveries.length == 0) {
+		return null;
+	}
+
+	var delivery = null;
+
+	$.each(address.deliveries, function(key, value) {
+		if (value.id == deliveryId) {
+			delivery = value;
+			return false;
+		}
+	});
+
+	return delivery;
+}
+
+address.getDeliveryForTemplate = function (data , values) {
+	var i = 0;
+	var virtual = data.id == 0;
+
+	var deliveryItensExists = (data.entregas.length > 1) ? true : false;
+	var showDescription = (data.descricao || deliveryItensExists) ? true : false;
+	var days = (data.prazo > 1) ? " dias úteis" : " dia útil";
+	var display = data.id || virtual ? "" : " hidden";
+	var checked = data.id ? "" : " checked";
+
+	var showSeparationPeriod = data.prazoSeparacao > 0;
+	separationPeriod = data.prazoSeparacao;
+	separationPeriod += (data.prazoSeparacao > 1) ?  " dias úteis" : " dia útil";
+
+	var deliveryInst = {
+		showDescription: showDescription,
+		showSeparationPeriod: showSeparationPeriod,
+		separationPeriod: separationPeriod,
+		description: data.descricao,
+		deliveryItensExists: deliveryItensExists,
+		deliveryItensSize : data.entregas.length,
+		deliveryItens: [],
+		delivery: {
+			id: data.id,
+			name: data.nome,
+			price: data.valorExibido,
+			showDeliveryDetails: data.entregas.length == 1,
+			showDeliveryTime: data.prazo > 0,
+			days: data.prazo + days,
+			showTotalPeriodDateMessage : data.exibirPrazoCheckout,
+			display: display,
+			virtual: virtual,
+			checked: checked
+		},
+		value: (values != null) ? values.order : null,
+	};
+
+	$.each(data.entregas, function(key, value) {
+		var deliveryProduction = value.dataEnvio - data.prazo;
+
+		if (data.prazoSeparacao > 0 && deliveryProduction > 0) {
+			deliveryProduction -= data.prazoSeparacao;
+		}
+
+		var production = deliveryProduction > 1 ? " dias úteis" : " dia útil" ;
+		var showDeliveryProduction = deliveryProduction > 0;
+
+		var showDeliveryDate = value.dataEnvio > 0 && (deliveryProduction || data.prazoSeparacao);
+		var days = (value.dataEnvio > 1) ? " dias úteis" : " dia útil";
+
+		totalPeriodDateMessage = ` ${value.dataEnvioFormatada}`;
+
+		var item = {
+			index: i + 1,
+			weight: value.peso,
+			value: value.valor,
+			date: value.dataEnvio + days,
+			totalPeriodDateMessage: totalPeriodDateMessage,
+			itens: value.itens,
+			production: deliveryProduction + production,
+			showDeliveryProduction : showDeliveryProduction,
+			showDeliveryDate: showDeliveryDate
+		};
+
+		deliveryInst.deliveryItens[i] = item;
+		i++;
+	});
+
+	return deliveryInst;
+}
+
+address.reloadDeliveryWithSummary = function(deliveryId, message) {
+	if (typeof deliveryId !== 'number') {
+		return;
+	}
+
+	var previousDeliveryId = address.selected.deliveryId;
+
+	address.defineSelectedDelivery(deliveryId);
+	address.fillDeliverySummary();
+
+	if (previousDeliveryId == deliveryId) {
+		return;
+	}
+
+	var selectedDelivery = address.getDeliveryById(deliveryId);
+
+	if (selectedDelivery && typeof selectedDelivery === 'object') {
+		var title = 'Mudan&ccedil;a de entrega';
+		var header = 'Aten&ccedil;&atilde;o';
+		message = message || 'Sua forma de entrega foi alterada para <b>{delivery}</b>, por restri&ccedil;&atilde;o da forma de pagamento selecionada.<br>';
+		message = message.replace('{delivery}', selectedDelivery.nome);
+
+		ajaxutils.showAlertModal(title, message, header, null, true);
+	}
+}
+
+address.verifySearchInput = function(length) {
+	let itemsHeight = $('[delivery-name-value]').first().outerHeight(includeMargin = true);
+
+	if (!itemsHeight) {
+		return;
+	}
+
+	let heightContainerDeliveries = $('.data-section-delivery .delivery-options-form').height();
+
+	if ((length * itemsHeight) > heightContainerDeliveries) {
+		$('.search-section').show();
+		return;
+	}
+
+	$('.search-section').hide();
+}
+
+address.fillDeliveries = function () {
+	if (address.deliveries.length == 0) {
+		return;
+	}
+
+	var element = ".delivery-options-form";
+
+	var hasVirtual = false;
+
+	address.showDeliveryOptions();
+	$(element).empty();
+	$.each(address.deliveries, function(key, value) {
+		var tplData = null;
+		var tplName = 'frete/checkoutlistafrete';
+
+		if (value.id == 'locker' || value.id == 'cliqueretire') {
+			var showDescription = value.descricao ? true : false;
+
+			tplData = {
+				id: value.id,
+				name: value.nome,
+				showDescription: showDescription,
+				description: value.descricao,
+				delivery: {
+					id: value.id,
+					name: value.nome,
+				}
+			};
+			tplName = 'frete/checkoutlistaretiradacorreios';
+		} else {
+			tplData = address.getDeliveryForTemplate(value);
+
+			if (value.virtual) {
+				hasVirtual = true;
+			}
+		}
+
+		var tpl = template.getTemplate(tplName, tplData);
+		$(element).append(tpl);
+	});
+
+	address.verifySearchInput(address.deliveries.length);
+
+	devliveryId = null;
+	if (hasVirtual && address.deliveries.length == 1) {
+		deliveryId = 0;
+		address.defineSelectedDelivery(deliveryId);
+	}
+
+	checkout.stepEvent(3, 'delivery-selection');
+	if (address.getSelectedDelivery() && $(pickupservices.deliveryServiceIdSelector).val() == '') {
+		var delivery = address.getDeliveryById(address.getSelectedDelivery());
+
+		if (helper.isEmpty(delivery)) {
+			return;
+		}
+
+		address.defineSelectedDelivery(delivery.id);
+		$(document).trigger('checkout.delivery.selected', [delivery]);
+		address.completeAddress();
+	}
+}
+
+address.defineSelectedDelivery = function (deliveryId) {
+	if (address.deliveries.length == 0) {
+		return;
+	}
+
+	var selectedDelivery = deliveryId;
+
+	if (typeof selectedDelivery !== 'number') {
+		selectedDelivery = address.getSelectedDelivery();
+	}
+
+	if (selectedDelivery != null) {
+		$("input[name='delivery'][value='"+selectedDelivery+"']").prop('checked', true);
+		$("input[name='delivery']").trigger("change");
+	}
+}
+
+address.selectedDeliveries = function () {
+	var selector = "input[name='delivery']";
+	var event = "click";
+
+	$(document).on(event, selector, function(e) {
+		if ($(this).hasClass('correios-retirada')) {
+			$(this).prop('checked', false);
+			var modal = null;
+			var title = '';
+
+			if ($(this).val() == 'locker') {
+				var modal = template.getTemplate('endereco/checkoutlistarlockers');
+			}
+
+			if ($(this).val() == 'cliqueretire') {
+				var modal = template.getTemplate('endereco/checkoutlistaragenciascliqueretire');
+			}
+
+			if (modal) {
+				ajaxutils.showAlertModal(null, modal, title, true, true);
+			}
+		} else if (!$(this).hasClass('correios-retirada')) {
+			address.setSelectedDeliveryCall();
+			address.showCompleteAddressButton();
+		}
+	});
+}
+
+address.completeAddressStep = function () {
+	var selector = "#completeAddressStep";
+	var event = "click";
+
+	$(document).on(event, selector, address.completeAddress);
+}
+
+address.completeAddress = function (e) {
+	if ($(pickupservices.deliveryServiceIdSelector).val() != '') {
+		address.executeCompleteAddressStep();
+		return;
+	}
+
+	var data = { 
+		act: 'verificaSeEnderecoCobrancaEstaAtivado'
+	}
+
+	ajax.enqueue(ajax.POST, urlOrder, data, 'address.handleVerifyIfBillingAddressIsActivated');
+};
+
+address.executeCompleteAddressStep = function() {
+	address.setDeliveryAddressAsBillingAddress();
+	address.hideAddressValidating();
+	address.showAddressValidated();
+	address.fillAddressesSummary();
+
+	checkoutPayment.show();
+}
+
+address.handleVerifyIfBillingAddressIsActivated = function(response) {
+	if (response.error == true) {
+		return;
+	}
+
+	if (response.data.data && orderHasList) {
+		address.showBillingAddressContainerList();
+		address.showBillingAddressContainer();
+		billingAddressActive = true;
+
+		$(setDeliveryAddressBillingAddress).addClass('d-none');
+	} else if (response.data.data) {
+		address.showBillingAddressContainerList();
+		address.showBillingAddressContainer();
+		billingAddressActive = true;
+
+		// if (!address.isInternationalAddress(address.getSelectedDeliveryAddress())) {
+		// 	address.setDeliveryAddressAsBillingAddress();
+		// 	address.hideBillingAddressContainerList();
+		// 	address.hideBillingAddressContainer();
+		// }
+	}
+
+	address.executeCompleteAddressStep();
+}
+
+address.fillAddressesSummary = function () {
+	if (address.getSelectedDeliveryAddress() == null || address.getSelectedDelivery() == null) {
+		return 
+	}
+
+	var completeCustomerAddress = null;
+
+	$.each(address.customerAddresses, function(key, value) {
+		if (address.getSelectedDeliveryAddress() == value.id) {
+			completeCustomerAddress = value;
+		}
+	});
+
+	if (completeCustomerAddress == null) {
+		return;
+	}
+
+	var tplDataCustomerAddress = address.getAddressForTemplate(completeCustomerAddress);
+	var tplDataPickupAddress = null;
+	var deliveryServiceId = $(pickupservices.deliveryServiceIdSelector).val();
+	var pickupAdress = pickupservices.getSelectedAddress(deliveryServiceId);
+	
+	if (deliveryServiceId != '' && pickupAdress) {
+		tplDataCustomerAddress.address.header = 'Endereço de Cobrança';
+		tplDataCustomerAddress.address.showHeader = true;
+
+		var tplDataPickupAddress = { address : pickupAdress };
+		tplDataPickupAddress.address.compl = tplDataPickupAddress.complement;
+		tplDataPickupAddress.address.header = `Endereço do ${pickupservices.getServiceName()}`;
+		tplDataPickupAddress.address.showHeader = true;
+	}
+
+	var tplAddress = template.getTemplate('endereco/checkoutenderecoresumo', tplDataCustomerAddress);
+
+	if (tplDataPickupAddress != null) {
+		var tplPickupAddress = template.getTemplate('endereco/checkoutenderecoresumo', tplDataPickupAddress);
+		tplAddress += tplPickupAddress;
+	}
+
+	$(".address-summary-content").html(tplAddress);
+
+	address.fillDeliverySummary();
+
+}
+
+address.fillDeliverySummary = function () {
+	var completeDelivery = address.getCompleteDelivery();
+	if (completeDelivery == false) {
+		return 
+	}
+
+	var tplDataDelivery = address.getDeliveryForTemplate(completeDelivery);
+	var tplDelivery = template.getTemplate('frete/checkoutentregaresumo', tplDataDelivery);
+	$(".delivery-summary-content").html(tplDelivery);
+}
+
+address.reloadDeliveryTemplate = function (valuesData) {
+	var completeDelivery = address.getCompleteDelivery();
+	if (completeDelivery == false) {
+		return 
+	}
+
+	var deliveryData = address.getDeliveryForTemplate(completeDelivery, valuesData);
+	var tplDelivery = template.getTemplate('frete/checkoutentregaresumo', deliveryData);
+	$(".delivery-summary-content").html(tplDelivery);
+}
+
+address.getCompleteDelivery = function (deliveryId) {
+	if (address.getSelectedDelivery() == null && deliveryId == null) {
+		return false;
+	}
+
+	if (address.getSelectedDelivery() != null && deliveryId == null) {
+		deliveryId = address.getSelectedDelivery();
+	}
+
+	var completeDelivery = null;
+	$.each(address.deliveries, function(key, value) {
+		if (deliveryId == value.id) {
+			completeDelivery = value;
+		}
+	});
+
+	if (completeDelivery == null) {
+		return false; 
+	}
+
+	return completeDelivery;
+}
+
+address.changeSelectAddressDelivery = function () {
+	var selector = "#change-select-address-delivery";
+	var event = "click";
+
+	$(document).on(event, selector, function(e) {
+		// Oculta os pagamentos
+		checkoutPayment.hide();
+
+		// Oculta os detalhes do endereço e frete validados
+		address.hideAddressValidated();
+
+		// Exibe os endereços e fretes antigos
+		address.showAddressValidating();
+
+		address.hideBillingAddressContainerList();
+		address.hideBillingAddressContainer();
+
+		var selectedDelivery = address.getSelectedDelivery();
+		if (helper.isEmpty(selectedDelivery)) {
+			address.getDeliveryOptions();
+			address.hideCompleteAddressButton();
+		}
+	});
+}
+
+address.showDeliveryInformationMobile = function(completeDelivery) {
+	var tplData = address.getDeliveryForTemplate(completeDelivery);
+	var tpl = template.getTemplate('frete/checkoutmodaldetalhes', tplData);
+	$(".alert-modal-content").html(tpl);
+
+	$('#delivery-info-modal').modal('show');
+}
+
+address.showDeliveryInformationDesktop = function(completeDelivery, element) {
+	var tplData = address.getDeliveryForTemplate(completeDelivery);
+	var tpl = template.getTemplate('frete/checkoutboxdetalhes', tplData);
+	$('.delivery-infomations-box').html(tpl);
+
+	$('.delivery-infomations-box .delivery-alert-box').css('top', element.offset().top);
+
+	const MINIMUM_LEFT_MARGIN = 30;
+	let leftPosition = element.offset().left + element.width() + MINIMUM_LEFT_MARGIN;
+	$('.delivery-infomations-box .delivery-alert-box').css('left', leftPosition);
+}
+
+address.showDateInformationDesktop = function(element) {
+	elementData = $('.delivery-date-infomations-box .box-information-data');
+	elementData.show();
+
+	html = element.find('.box-information-value').html();
+	elementData.html(html);
+
+	const MINIMUM_LEFT_MARGIN = 35;
+	let leftPosition = element.offset().left + MINIMUM_LEFT_MARGIN;
+	elementData.css('left', leftPosition);
+
+	const MINUMIM_TOP_MARGIN = 30;
+	let top = element.offset().top - elementData.outerHeight();
+	top += MINUMIM_TOP_MARGIN;
+	elementData.css('top', top);
+}
+
+address.showDateInformationMobile = function(completeDelivery) {
+	var tplData = address.getDeliveryForTemplate(completeDelivery);
+	var tpl = template.getTemplate('frete/checkoutlistafretemodal', tplData);
+	$(".alert-modal-content").html(tpl);
+
+	$('#delivery-info-modal').modal('show');
+}
+
+address.showDateInformation = function() {
+	elementData = $('.delivery-date-infomations-box .box-information-data');
+	elementData.hide();
+	elementData.html('');
+	var desktop = $(window).width() > 768;
+
+	var selector = ".totalPerioMessage .information";
+	var eventMouseEnter = "mouseenter";
+	var eventMouseLeave = "mouseleave";
+
+	$(document).on(eventMouseEnter, selector, function() {
+		var deliveryId = $(this).attr("data-value-id");
+		var completeDelivery = address.getCompleteDelivery(deliveryId);
+
+		return desktop ?
+			address.showDateInformationDesktop($(this)) : address.showDateInformationMobile(completeDelivery);
+	});
+
+	$(document).on(eventMouseLeave, selector, function(e) {
+		elementData.hide();
+		elementData.html('');
+	});
+}
+
+address.showDeliveryInformation = function () {
+	var selector = ".delivery-info-modal";
+	var eventMouseEnter = "mouseenter";
+	var eventMouseLeave = "mouseleave";
+
+	var desktop = $(window).width() > 768;
+
+	$(document).on(eventMouseEnter, selector, function() {
+		var deliveryId = $(this).attr("data-value-id");
+
+		var completeDelivery = address.getCompleteDelivery(deliveryId);
+		if (completeDelivery == false) {
+			return 
+		}
+
+		return desktop ?
+			address.showDeliveryInformationDesktop(completeDelivery, $(this)) : address.showDeliveryInformationMobile(completeDelivery);
+	});
+
+	$(document).on(eventMouseLeave, selector, function(e) {
+		$('.delivery-infomations-box').html('');
+	});
+}
+
+address.loadNewAddressEvent = function () {
+	var selector = 'span[data-show-new-address-form-modal]';
+	var event = 'click';
+
+	$(document).on(event, selector, function(e) {
+		var selectorValue = $(this).attr('data-show-new-address-form-modal');
+		if (selectorValue) {
+			addressTypeForm = selectorValue;
+		}
+
+		address.verifyPermissionAddressCreate();
+	});
+}
+
+address.loadEditAddressEvent = function () {
+	var selector = 'a[data-show-edit-address-form-modal]';
+	var event = 'click';
+
+	$(document).on(event, selector, function(e) {
+		var selectorValue = $(this).attr('data-show-edit-address-form-modal');
+		if (selectorValue) {
+			addressTypeForm = selectorValue;
+		}
+
+		addressWaitingEdition = $(this).attr('data-value');
+		address.verifyPermissionAddressEdit();
+	});
+}
+
+address.showAddressFormModal = function (title, modalFormAddress) {
+	var allowInternationalAddress = $(address.allowInternationalAddressSelector).val() == 's';
+	var showReceiverData = ($(address.showReceiverDataSelector).val() == 's') || allowInternationalAddress;
+	customer = customerLoadedData.customer;
+
+	receiver = {
+		name: customer.name,
+		lastName: customer.lastname,
+		phone: customer.phone
+	}
+
+	var data = {
+		addressType: addressTypeForm,
+		allowInternationalAddress: allowInternationalAddress,
+		receiver: receiver,
+		showReceiverData: showReceiverData
+	}
+
+	var modalAddressTemplate = template.getTemplate(modalFormAddress, data);
+	ajaxutils.showAlertModal(null, modalAddressTemplate, title, true, true);
+	address.customerSelectedCountry();
+}
+
+address.formatAddressModalForm = function () {
+	$(document).on('show.bs.modal', function () {
+		address.countrySelectListener();
+		$('#alert-modal').addClass('modal-address');
+		address.addZipCodeMask();
+		address.addPhoneMask();
+
+		validator.addressValidator();
+		validator.zipcodeValidator();
+	});
+}
+
+address.removeZipCodeMask = function () {
+	$('.zipcode').unmask();
+	$('.zipcode-mask').unmask();
+}
+
+address.addZipCodeMask = function () {
+	$('input.zipcode').mask('99999-999');
+	$('input.zipcode-mask').mask('99999-999');
+}
+
+address.addPhoneMask = function () {
+	$("input.phone").mask("(99) 9999-99999");
+}
+
+address.removePhoneMask = function () {
+	$(".phone").unmask();
+}
+
+address.selectedBillingAddress = function () {
+	var selector = 'input[name="billing-address"]';
+	var event = "change";
+
+	$(document).on(event, selector, function(e) {
+		address.setSelectedBillingAddressCall();
+	});
+}
+
+address.setSelectedBillingAddressCall = function () {
+	var addressId = $('input[name="billing-address"]:checked').val();
+	var addressSelectId = address.getSelectedBillingAddress();
+
+	if (addressId == addressSelectId) {
+		return;
+	}
+
+	if (!addressId) {
+		return;
+	}
+
+	if (!address.isValidBillingAddress(addressId)) {
+		$("#billing-delivery-address-checkbox").prop("checked", false);
+		lastBillingAddress = address.getLastBillingAddress();
+
+		address.showBillingAddressContainerList();
+
+		if (!lastBillingAddress) {
+			address.showBillingAddressContainer();
+			ajaxutils.showAlertModal('', 'O endereço de cobrança selecionado é inválido', 'Oops! aconteceu algo inesperado');
+			return;
+		}
+
+		addressId = lastBillingAddress.id;
+	}
+
+	address.setSelectedBillingAddress(addressId);
+	var data = {
+		act: 'selecionarenderecocobranca',
+		id: address.getSelectedBillingAddress()
+	};
+
+	loading.show(billingAddressSelector);
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'address.handleSelectedBillingAddress');
+}
+
+address.getSelectedBillingAddress = function () {
+	if (orderHasList) {
+		var selectedBillingAddressId = address.selected.billingAddressId;
+	} else {
+		var selectedBillingAddressId = address.hasCustomerAddress(address.selected.billingAddressId) ? address.selected.billingAddressId : null;
+	}
+	
+	return selectedBillingAddressId;
+}
+
+address.setSelectedBillingAddress = function (addressId) {
+	address.previous.billingAddressId = address.selected.billingAddressId;
+	address.selected.billingAddressId = addressId;
+	$('input[name=enderecoCobranca]').val(addressId);
+	$('input[name=iendrcobranca]').val(addressId);
+}
+
+address.handleSelectedBillingAddress = function (response) {
+	loading.hide();
+	if (!helper.isEmpty(response) && response.error) {
+		address.setSelectedBillingAddress(address.previous.billingAddressId);
+		address.showBillingAddressContainerList();
+
+		callback = response.callback;
+		if (callback) {
+			ajaxutils.executeFunctionByName(callback, window);
+		}
+
+		if (address.billingAddressModal) {
+			return;
+		}
+
+		address.billingAddressModal = true;
+		ajaxutils.showAlertModal('', response.message, 'Oops! aconteceu algo inesperado');
+		return;
+	}
+
+	var selectedAddress = address.getSelectedBillingAddress();
+	address.setSelectedBillingAddress(selectedAddress);
+
+	checkout.showCheckoutButton();
+	checkout.loadOrderValues();
+
+	$(document).trigger('checkout.billingaddress.selected', [selectedAddress]);//Put it into datalayer?
+}
+
+address.handleNewBillingAddress = function (response) {
+	loading.hide();
+	if (response.error) {		
+		var messageResponse = 'message' in response ? response.message : 'Seu endere&#231;o  j&#225; est&#225; associado a uma compra';
+		var msg = '';
+		if (typeof(messageResponse) === 'object') {
+			$.each(messageResponse, function (keyName, errorMessages) {
+				msg += 'O campo ' + keyName + ' ';
+				if (errorMessages instanceof Array) {
+					msg += errorMessages.join(', ').toLowerCase();
+				} else {
+					msg += errorMessages;
+				}
+				msg += '<br>'
+			});
+		}
+
+		msg = msg || messageResponse;
+		$(modalAddressForm).modal('hide');
+
+		$(modalAddressForm).on('hidden.bs.modal', function () {
+			ajaxutils.showAlertModal('', msg, 'Oops! aconteceu algo inesperado'); 
+			$(modalAddressForm).off('hidden.bs.modal');
+		});
+		return;
+	}
+
+	var newAddress = response.data.data.id || null;
+	if (newAddress) {
+		address.setSelectedBillingAddress(newAddress);
+	}
+
+	address.removeLocalStorageDeliveries(newAddress);
+	address.hideZipcodeForm();
+	address.hideAddressForm();
+	$(addressDoesNotExistMessage).addClass('d-none');
+	$(modalAddressForm).modal('hide');
+	address.reinitializeForBillingAddressEvent();
+
+	$(document).trigger('checkout.billingaddress.created', [newAddress]);
+}
+
+address.reinitializeForBillingAddressEvent = function () {
+	var data = { 
+		act: 'listar'
+	};
+
+	loading.show(deliveryaddressSelector);
+	ajax.enqueue(ajax.POST, urlAddress, data, 'address.setCustomerAddressesForBillingAddressEvent');
+	loading.hide(deliveryaddressSelector);
+}
+
+address.setCustomerAddressesForBillingAddressEvent = function(response) {
+	if (response.error == true) {
+		address.showZipcodeForm();
+		return;
+	}
+
+	address.customerAddresses = [];
+	$.each(response.data.data, function(key, value) {
+		address.customerAddresses.push(address.getAddress(value));
+	});
+
+	if (address.customerAddresses.length > 0) {
+		$(document).trigger('checkout.addresses.loaded', [address.customerAddresses]);
+		address.fillDeliveryAddresses();
+		address.fillBillingAddresses();
+	}
+}
+
+address.setDeliveryAddressAsBillingAddressCheckbox = function () {
+	var selector = '[name=billing-delivery-address]';
+	var event = 'click';
+
+	$(document).on(event, selector, function(e) {
+		address.setDeliveryAddressAsBillingAddress();
+	});
+}
+
+address.setDeliveryAddressAsBillingAddress = function () {
+	var isChecked = $('input[name="billing-delivery-address"]').prop('checked');
+	var existsBillingAddressContainer = $(billingAddressContainer).length ? true : false;
+
+	if (existsBillingAddressContainer && !isChecked) {
+		address.showBillingAddressContainerList();
+		return;
+	}
+
+	address.hideBillingAddressContainerList();
+
+	var addressId = $('input[name="delivery-address"]:checked').val();
+	var addressSelectId = address.getSelectedDeliveryAddress();
+
+	if (!addressId) {
+		return;
+	}
+
+	if (addressId != addressSelectId) {
+		return;
+	}
+
+	if (!address.isValidBillingAddress(addressId)) {
+		$("#billing-delivery-address-checkbox").prop("checked", false);
+		lastBillingAddress = address.getLastBillingAddress();
+
+		address.showBillingAddressContainerList();
+
+		if (!lastBillingAddress) {
+			address.showBillingAddressContainer();
+			ajaxutils.showAlertModal('', 'O endereço de cobrança selecionado é inválido', 'Oops! aconteceu algo inesperado');
+			return;
+		}
+
+		addressId = lastBillingAddress.id;
+	}
+
+	address.setSelectedBillingAddress(addressId);
+	var data = {
+		act: 'selecionarenderecocobranca',
+		id: address.getSelectedBillingAddress()
+	};
+
+	loading.show(billingAddressSelector);
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'address.handleSelectedBillingAddress');
+
+	$('input[name="billing-address"][value="' + addressId + '"]').prop('checked', true);
+}
+
+// Listas
+address.handleLoadedAddresses = function(response) {
+	if (response.error == true) {
+		return;
+	}
+
+	address.customerAddresses = [];
+	$.each(response.data.data, function(key, value) {
+		address.customerAddresses.push(address.getAddress(value));
+	});
+
+	if (address.customerAddresses.length > 0) {
+		$(document).trigger('checkout.addresses.loaded', [address.customerAddresses]);
+
+		$('.address-list-info').removeClass('d-none');
+		address.getDeliveryOptions();
+		address.fillBillingAddresses();
+	}
+}
+
+address.checkIfTheOrderListHasErrors = function() {
+	var data = { 
+		act: 'verificarSeListaPedidoTemErros'
+	}
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'address.handleIfListInOrderHasErrors');
+}
+
+address.handleIfListInOrderHasErrors = function(response) {
+	if (response.error == true) {
+		return;
+	}
+
+	if (response.data.data) {
+		window.location.href = helper.getBaseUrl() + '/compra/carrinho';
+	}
+
+	address.checkLoggedCustomerAddressExistence();
+}
+
+address.checkLoggedCustomerAddressExistence = function() {
+	var data = {
+		act: 'clienteLogadoPossuiEndereco'
+	};
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlAddress, data, 'address.handleLoggedCustomerAddressExistence');
+}
+
+address.handleLoggedCustomerAddressExistence = function(response) {
+	if (response.error == true) {
+		return;
+	}
+
+	if (response.data.data) {
+		customerHasAddress = true;
+	}
+
+	address.getListName();
+}
+
+address.getListName = function() {
+	var data = { 
+		act: 'obterNomeListaPedido'
+	}
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'address.handleGetListName');
+}
+
+address.handleGetListName = function(response) {
+	loading.hide();
+	if (response.error == true) {
+		return;
+	}
+
+	if (response.data.data) {
+		var listName = response.data.data;
+
+		$(document).off('click', '[name="billing-delivery-address"]');
+		$(document).off('change', 'input[name="delivery-address"]');
+
+		address.setDeliveryAddressInfo('Endereço de entrega da lista "' + listName + '"');
+		address.hideDeliveryAddressListContent();
+
+		orderHasList = true;
+
+		if (!customerHasAddress) {
+			address.getDeliveryOptions();
+			address.fillBillingAddresses();
+			address.showDeliveryOptions();
+
+			$('.address-list-info').removeClass('d-none');
+			$('.billing-address-list-info').removeClass('d-none');
+			$(addressDoesNotExistMessage).removeClass('d-none');			
+		} else {
+			var data  = {
+				act: 'listar'
+			};
+			checkoutSetup.ajaxCheckoutCache(ajax.POST, urlAddress, data, 'address.handleLoadedAddresses', 'listarEnderecos');
+		}
+	} else {
+		$('.address-summary-content').removeClass('d-none');
+
+		if (!customerHasAddress) {
+			$(addressDoesNotExistMessage).removeClass('d-none');
+		} else {
+			loading.show(deliveryaddressSelector);
+			var data  = {
+				act: 'listar'
+			};
+			checkoutSetup.ajaxCheckoutCache(ajax.POST, urlAddress, data, 'address.setCustomerAddresses', 'listarEnderecos');
+		}
+	}
+
+	address.showAddressValidating();
+	address.hideAddressWaitingInfo();
+	address.noNumberListener();
+	address.checkSelectedDelivery();
+}
+
+address.setDeliveryAddressInfo = function(info) {
+	$(listAddressInfo).html(info);
+	$('.address-summary-content').addClass('d-none');
+}
+
+address.getDeliveryAddressInfo = function() {
+	return $(addressValidated + ' ' + listAddressInfo).text();
+}
+
+address.taxUpdateListener = function () {
+	$(document).on('checkout.payment.selected', function (e) {
+		address.updateTaxInfo();
+	});
+}
+
+address.updateTaxInfo = function() {
+	var data = {
+		act: 'atualizarTributosPedidoAberto'
+	};
+
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlOrder, data, 'address.handleUpdateTaxInfo');
+}
+
+address.handleUpdateTaxInfo = function (response) {
+	checkout.loadOrderValues();
+}
+
+address.blockCorreiosApiAddressInputEditing = function () {
+	let blockAddressEditingInput = $(".address-form input[name='blockAddressEditing']");
+	let blockAddressEditing = blockAddressEditingInput.length && blockAddressEditingInput.val().toLowerCase() == 's';
+
+	if (!blockAddressEditing) {
+		return;
+	}
+
+	let streetInput = $(".address-form input[name='street']");
+	let districtInput = $(".address-form input[name='district']");
+	let cityInput = $(".address-form input[name='city']");
+	let stateInput = $(".address-form select[name='state']");
+
+	if (streetInput.length && streetInput.val()) {
+		streetInput.prop('readonly', true);
+	}
+
+	if (districtInput.length && districtInput.val()) {
+		districtInput.prop('readonly', true);
+	}
+
+	if (cityInput.length && cityInput.val()) {
+		cityInput.prop('readonly', true);
+	}
+
+	if (stateInput.length && stateInput.val()) {
+		stateInput.prop('disabled', true);
+	}
+}
+
+$(function() {
+	address.setDeliveryAddressAsBillingAddressCheckbox();
+	address.formatAddressModalForm();
+	address.loadNewAddressEvent();
+	address.loadEditAddressEvent();
+	address.selectedBillingAddress();
+	address.showAddressFormByClick();
+	address.loadAddressDataByZipcode();
+	address.createEditAddressEvent();
+	address.changeSelectAddressDelivery();
+	address.createSendEditAddressEvent();
+	address.selectedDeliveryAddress();
+	address.selectedDeliveries();
+	address.completeAddressStep();
+	address.createAddress();
+	address.showDeliveryInformation();
+	address.handleCanGroupDeliveries();
+	address.handleGroupDeliveries();
+	address.handleSplitDeliveries();
+	address.taxUpdateListener();
+	address.showDateInformation();
+});

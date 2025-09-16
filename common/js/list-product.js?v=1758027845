@@ -1,0 +1,315 @@
+var listProduct = [];
+
+// variaveis genéricas
+listProductUrl = helper.getBaseUrl() + '/ajax/listaproduto.php';
+
+// variaveis do formulário de inserção
+listProduct.form = '[data-insert-list-products-form]';
+
+listProduct.submitAction = '[data-list-product-submit-action]';
+
+listProduct.listProductSubmitButton = '[data-list-product-submit-button]';
+listProduct.listProductSearchSubmitButton = '[data-list-product-search-submit-button]';
+listProduct.listModelProductSubmitButton = '[data-list-model-product-submit-button]';
+
+listProduct.removeProductButton = '[data-remove-list-product]';
+listProduct.listProductTable = '[data-list-product-table]';
+listProduct.autocompleteInput = '[data-list-product-autocomplete]';
+listProduct.autocompleteOptions = '[data-dropdown-options]';
+
+// variaveis de visualização e alteração dos produtos
+listProduct.item = '[data-list-product-item]';
+listProduct.updateQuantityInput = '[data-update-quantity]';
+listProduct.toggleStatusButton = '[data-toggle-product-status]';
+
+listProduct.quantityInput = 'input[name="aquantidade[]"]';
+listProduct.productInput = 'input[name="aproduto[]"]';
+listProduct.optionInput = 'input[name="aopcao[]"]';
+listProduct.sizeInput = 'input[name="atamanho[]"]';
+listProduct.listInput = 'input[name="alista"]';
+
+listProduct.validQuantity = null;
+
+// funções do formulário para adicionar produtos na lista
+listProduct.registerProductEvents = function() {
+	$(document).on('click', listProduct.listModelProductSubmitButton, listProduct.preSubmitAddListModelProducts);
+	$(document).on('click', listProduct.listProductSubmitButton, listProduct.preSubmitInsertProducts);
+	$(document).on('click', listProduct.listProductSearchSubmitButton, listProduct.preSubmitAddSearchedProduct);
+	$(document).on('click', listProduct.removeProductButton, listProduct.removeProduct);
+	$(document).on('keyup', listProduct.autocompleteInput, listProduct.searchRelatedSkus);
+}
+
+listProduct.preSubmitAddListModelProducts = function(e) {
+	$(listProduct.submitAction).val('adicionarProdutosDoModelo');
+}
+
+listProduct.preSubmitInsertProducts = function(e) {
+	$(listProduct.submitAction).val('inserirProdutos');
+}
+
+listProduct.preSubmitAddSearchedProduct = function(e) {
+	$(listProduct.submitAction).val('adicionarProdutoPesquisado');
+}
+
+listProduct.removeProduct = function(e) {
+	var $tr = $(this).closest('tr');
+	$tr.fadeOut(400, function() {
+		$tr.remove();
+		listProduct.checkLastProductItem();
+	});
+}
+
+listProduct.checkLastProductItem = function() {
+	var $tableBody = $(listProduct.listProductTable + ' tbody tr');
+	var $form = $(listProduct.form);
+
+	if (!$tableBody.length) {
+		$form[0].submit();
+	}
+}
+
+listProduct.searchRelatedSkus = function(e) {
+	var inputValue = $(e.target).val();
+	if (!inputValue || inputValue.length <= 1) {
+		$(listProduct.autocompleteInput).typeahead('destroy');
+		$(listProduct.autocompleteOptions).remove();
+		return;
+	}
+
+	$(listProduct.autocompleteInput).typeahead({
+		source: function(termo, callback) {
+			if (!termo || termo.length <= 1) {
+				return;
+			}
+
+			var data = {
+				indice: termo
+			}
+
+			return $.ajax({
+				data: data,
+				dataType: 'json',
+				type: 'GET',
+				url: listProductUrl + '?act=pesquisarProdutos',
+				cache: false,
+				success: function(response) {
+					if (!response.data) {
+						$(listProduct.autocompleteInput).typeahead('destroy');
+						$(listProduct.autocompleteOptions).remove();
+						return;
+					}
+
+					callback(response.data);
+				}
+			});
+		},
+		menu: '<ul class="dropdown-menu" role="listbox" data-dropdown-options></ul>',
+		minLength: 2,
+		showHintOnFocus: true,
+		afterSelect: function(data) {
+			$('[name="searchedproduct"]').val(data.id);
+		}
+	});
+
+	e.preventDefault();
+	return false;
+}
+
+listProduct.selectedVal = function() {
+	$('select').each(function() {
+		if ($(this).attr('data-selectedval') !== undefined) {
+			element = $(this).find('option[value="' + $(this).attr('data-selectedval') + '"]');
+			if (element.length > 0) {
+				element.prop('selected', true);
+			}
+		}
+	});
+}
+
+// funções para alterar produtos da lista
+listProduct.registerUpdateQuantityEvents = function() {
+	$(listProduct.updateQuantityInput).mouseenter(listProduct.saveValidQuantity);
+	$(document).on('change', listProduct.updateQuantityInput, listProduct.updateQuantity);
+}
+
+listProduct.updateQuantity = function(e) {
+	$updateQuantityInput = $(e.target);
+	$updateQuantityInput.prop('disabled', true);
+	$(document).off('change', listProduct.updateQuantityInput);
+
+	$listProductData = listProduct.getItemData(e);
+	loading.show(listProduct.list);
+	$.ajax({
+		data: $listProductData,
+		dataType: 'json',
+		type: 'GET',
+		url: listProductUrl + '?act=atualizarQuantidade',
+		success: function(response) {
+			loading.hide();
+			if (response.error === true || !response.data) {
+				$updateQuantityInput.val(validQuantity);
+				$updateQuantityInput.prop('disabled', false);
+				$(document).on('change', listProduct.updateQuantityInput, listProduct.updateQuantity);
+				return false;
+			}
+
+			var html = response.data.html;
+			var success = response.data.success;
+
+			if (!success && html) {
+				$updateQuantityInput.val(validQuantity);
+				$updateQuantityInput.prop('disabled', false);
+				$(document).on('change', listProduct.updateQuantityInput, listProduct.updateQuantity);
+				listProduct.showModal(html);
+				return false;
+			}
+
+			$updateQuantityInput.prop('disabled', false);
+			$(document).on('change', listProduct.updateQuantityInput, listProduct.updateQuantity);
+			listProduct.showModal(html);
+		}
+	});
+
+	e.preventDefault();
+	return false;
+}
+
+listProduct.saveValidQuantity = function(e) {
+	validQuantity = $(e.target).val();
+}
+
+listProduct.registerToggleProductStatusEvent = function() {
+	$(document).on('click', listProduct.toggleStatusButton, listProduct.toggleProductStatus);
+}
+
+listProduct.toggleProductStatus = function(e) {
+	$toggleStatusButton = $(e.target);
+	$toggleStatusButton.prop('disabled', true);
+	$listProductData = listProduct.getItemData(e);
+
+	loading.show(listProduct.list);
+	$.ajax({
+		data: $listProductData,
+		dataType: 'json',
+		type: 'GET',
+		url: listProductUrl + '?act=atualizarStatus',
+		success: function(response) {
+			if (response.error === true || !response.data) {
+				loading.hide();
+				$toggleStatusButton.prop('disabled', false);
+				return false;
+			}
+
+			var html = response.data.html;
+			var success = response.data.success;
+
+			if (!success && html) {
+				listProduct.showModal(html);
+			}
+
+			if ($toggleStatusButton.hasClass('btn-success')) {
+				$toggleStatusButton.removeClass('btn-success');
+				$toggleStatusButton.addClass('btn-primary');
+				$toggleStatusButton.html('Desativar');
+			} else {
+				$toggleStatusButton.removeClass('btn-primary');
+				$toggleStatusButton.addClass('btn-success');
+				$toggleStatusButton.html('Ativar');
+			}
+
+			loading.hide();
+			$toggleStatusButton.prop('disabled', false);
+		}
+	});
+
+	e.preventDefault();
+	return false;
+}
+
+listProduct.getItemData = function(e) {
+	var $button = $(e.target);
+
+	var $item = $button.closest(listProduct.item);
+	var $product = $item.find(listProduct.productInput);
+	var $option = $item.find(listProduct.optionInput);
+	var $size = $item.find(listProduct.sizeInput);
+	var $quantity = $item.find(listProduct.quantityInput);
+	var $list = $(listProduct.listInput);
+
+	var data = {
+		alista: $list.val(),
+		aproduto: $product.val(),
+		aopcao: $option.val(),
+		atamanho: $size.val(),
+		aquantidade: $quantity.val()
+	};
+
+	return data;
+}
+
+
+//funções para presentear uma lista
+listProduct.handleGiftResponse = function(response) {
+	if (response.error === true) {
+		return false;
+	}
+
+	if (!response.data || !response.data.data) {
+		return true;
+	}
+
+	var html = response.data.data.html;
+	var notAllowed = response.data.data.notAllowed;
+
+	if (notAllowed) {
+		listProduct.showModalLogin();
+	}
+
+	if (html) {
+		listProduct.showModal(html);
+	}
+}
+
+// funções genéricas
+listProduct.showModal = function(html) {
+	var randomName = 'modal' + $.now();
+	var modal = '<div id="' + randomName + '" class="modal fade">'
+				+	'<div class="modal-dialog modal-list-product modal-add-product-cart">'
+				+		html
+				+	'</div>'
+				+'</div>';
+
+	if ($('.ajax-modal-content').length == 0) {
+		$('body').append('<div class="ajax-modal-content">');
+	}
+
+	$('.ajax-modal-content').html(modal);
+	$('#' + randomName).modal('show');
+}
+
+listProduct.showModalLogin = function() {
+	var data = {
+		showRegister: true
+	};
+
+	ajaxutils.showAlertModal(
+		loginTitle = null,
+		modalLoginTemplate = template.getTemplate('cliente/checkoutmodallogin', data),
+		loginHeader = 'Fa&#231;a seu acesso',
+		backdrop = false,
+		closeButton = true
+	);
+
+	$('#alert-modal').addClass('list-login');
+}
+
+listProduct.redirect = function(location) {
+	window.location = location;
+}
+
+$(function(){
+	listProduct.registerProductEvents();
+	listProduct.registerToggleProductStatusEvent();
+	listProduct.registerUpdateQuantityEvents();
+	listProduct.selectedVal();
+});

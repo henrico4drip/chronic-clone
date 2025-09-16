@@ -1,0 +1,130 @@
+var salesmanStatistics = {};
+
+salesmanStatistics.filters = {
+	'all': 0,
+	'yesterday': 1,
+	'week': 2,
+	'weeks': 3,
+	'month': 4
+};
+
+/**
+ * Esconde a tabela caso não haja nenhum item na lista
+ */
+salesmanStatistics.hideListTablesSections = function() {
+	$('.table-information tbody').each(function(){
+		trQuantity = $(this).find('tr').length;
+
+		if (trQuantity < 2) {
+			$(this).closest('.table-information').hide();
+		}
+	});
+}
+
+/**
+ * Função de inicialização
+ */
+ salesmanStatistics.initialize = function() {
+	salesmanStatistics.statisticsIntervalListener();
+	salesmanStatistics.checkDateFilterInput();
+	salesmanStatistics.hideListTablesSections();
+	salesmanStatistics.checkOptionTeam();
+}
+
+/**
+ * Listener para filtro de intervalo de dias
+ */
+salesmanStatistics.statisticsIntervalListener = function() {
+	let selector = $('.statistics-date-filter input[name="bintervalo"]');
+
+	selector.on('change', function () {
+		salesmanStatistics.changeDatesInput();
+	})
+}
+
+salesmanStatistics.changeDatesInput = function () {
+	let interval = $('.statistics-date-filter input[name="bintervalo"]:checked').val();
+	interval = parseInt(interval);
+
+	if (!interval) {
+		$('#bdatainicio').val('');
+		$('#bdatafim').val('');
+		return;
+	}
+
+	let date = new Date();
+	let finalDate = `${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()}`;
+
+	subtractedDays = salesmanStatistics.getSubtractedDaysByInterval(interval);
+
+	date.setDate(date.getDate() - subtractedDays);
+
+	let initialDate = `${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()}`;
+
+	if (initialDate == finalDate) {
+		return;
+	}
+
+	$('#bdatainicio').val(initialDate);
+	$('#bdatafim').val(finalDate);
+}
+
+/**
+ * Retorna a quantidade de dias para subtração de acordo com o intervalo escolhido
+ * @param {integer} interval 
+ * @returns 
+ */
+salesmanStatistics.getSubtractedDaysByInterval = function (interval) {
+	if (interval == salesmanStatistics.filters.all) {
+		return 0;
+	}
+
+	if (interval == salesmanStatistics.filters.yesterday) {
+		return 1;
+	}
+
+	if (interval == salesmanStatistics.filters.week) {
+		return 7;
+	}
+
+	if (interval == salesmanStatistics.filters.weeks) {
+		return 14;
+	}
+
+	if (interval == salesmanStatistics.filters.month) {
+		return 30;
+	}
+}
+
+/**
+ * Seleciona automaticamente o valor do input
+*/
+salesmanStatistics.checkDateFilterInput = function () {
+	let optionContainer = $('.options-date-filter[data-checkedval]');
+	let value = optionContainer.attr('data-checkedval');
+
+	if (value == salesmanStatistics.filters.all) {
+		return;
+	}
+
+	optionContainer.find(`[value='${value}']`).prop('checked', true);
+	salesmanStatistics.changeDatesInput();
+}
+
+/**
+ * 
+*/
+salesmanStatistics.checkOptionTeam = function () {
+	$('#bconsultarequipe').prop('checked', false);
+
+	if ($('#bconsultarequipe').attr('data-check') > 0) {
+		$('#bconsultarequipe').prop('checked', true);
+	}
+}
+
+/**
+ * Invocação de função de inicialização com o DOM pronto
+ */
+$(function(){
+	salesmanStatistics.initialize();
+});

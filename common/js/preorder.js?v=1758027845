@@ -1,0 +1,120 @@
+preorder = {};
+
+preorder.createOrderButtonSelector = '[data-preorder-submit]';
+preorder.preorderFormSelector = '#preorder-form';
+preorder.itemsSelector = '[data-quantity-unit]';
+preorder.itemsQuantitySelector = '[data-quantity]';
+preorder.itemsContainer = '[preorder-items-container]';
+
+preorder.items = [];
+preorder.deliveries = [];
+preorder.deliveryValue = 0;
+preorder.subtotal = 0;
+preorder.subtotalValue = 0;
+preorder.subtotalTitle = '';
+preorder.enableSubtotalDe = false;
+preorder.subtotalDe = 0;
+preorder.subtotalDeValue = 0;
+preorder.subtotalDeTitle = '';
+preorder.zipcode = 0;
+preorder.visible = false;
+preorder.minimun = 0;
+preorder.minimunItens = 0;
+preorder.reversePrice = false;
+preorder.deTitle = null;
+preorder.porTitle = null;
+preorder.enableTotalItemsQuantity = false;
+preorder.totalItemsQuantityTitle = '';
+preorder.totalItemsQuantity = 0;
+preorder.enableInstallmentsQuantity = false;
+preorder.totalInstallments = 0;
+preorder.enableInstallmentsValue = false;
+preorder.installmentsValue = 0;
+
+preorder.setup = function () {
+	if ($(cartItemsBodySelector).length) {
+		$(cartItemsBodySelector)[0].addEventListener('cartBuilded',function (e) { 
+			preorder.submitButtonEvent();
+		});
+	}
+
+	if ($(preorder.createOrderButtonSelector).length) {
+		preorder.submitButtonEvent();
+	}
+}
+
+preorder.submitButtonEvent = function() {
+	var items = $(preorder.itemsSelector);
+
+	if(!items.length > 0) {
+		$(preorder.createOrderButtonSelector).attr("disabled", true);
+		return;
+	}
+
+	$(preorder.createOrderButtonSelector).attr("disabled", false);
+
+	$(document).on('click', preorder.createOrderButtonSelector, function(e) {
+		e.preventDefault();
+		return preorder.submit();
+	});
+}
+
+preorder.submit = function() {
+	var form = $(preorder.preorderFormSelector);
+
+	if (!form.valid()) {
+		alert('Campo nome ou descrição não preenchidos.')
+		return false;
+	}
+
+	var items = $(preorder.itemsSelector);
+
+	if (!items.length > 0) {
+		return false;
+	}
+
+	$(preorder.itemsContainer).html('');
+
+	for (var i = 0; i < items.length; ++i) {
+		item = document.createElement("input");
+		item.setAttribute("type", "hidden");
+		item.setAttribute("name", "unit-" + items[i].dataset.quantityUnit);
+		item.setAttribute("value", items[i].querySelector(preorder.itemsQuantitySelector).value);
+		$(preorder.itemsContainer).append(item);
+	}
+
+	form.trigger('submit');
+	return true;
+}
+
+preorder.handleResponse = function (response) {
+	if (response.error === true) {
+		return;
+	}
+
+	if (!response.data.data && response.data.success === true) {
+		location.reload();
+		return;
+	}
+
+	var type = 'type' in response.data.data ? response.data.data.type : false;
+	if (type) {
+		helper.closeModal();
+		ajaxutils.showAlertModal(
+			'Produtos adicionados com sucesso!',
+			'Produtos do pré pedido adicionados com sucesso ao carrinho.<br>'
+			+ '<div class="modal-footer justify-content-between">'
+			+ '<a href="' + helper.getBaseUrl() + '/compra/carrinho" class="pull-left btn btn-secondary">Ir para carrinho</a>'
+			+ '<a href="' + helper.getBaseUrl() + '/cliente/prepedido" class="pull-left btn btn-secondary">Meus Pré Pedidos</a>'
+			+ '</div>'
+		);
+		return;
+	}
+
+	location.reload();
+	return;
+}
+
+$(function() {
+	preorder.setup();
+})

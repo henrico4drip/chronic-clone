@@ -1,0 +1,111 @@
+var upload = [];
+
+upload.uploadInput = '[data-upload-input]';
+
+upload.uploadButton = '[data-upload-button]';
+upload.imagePreview = '[data-image-preview]';
+upload.emptyImagePreview = '[data-empty-image-preview]';
+
+upload.uploadButtonSelector = 'data-upload-button';
+upload.imagePreviewSelector = 'data-image-preview';
+upload.emptyImagePreviewSelector = 'data-empty-image-preview';
+
+upload.initialize = function() {
+	if (typeof $(upload.uploadInput).data('upload-loaded') !== 'undefined') {
+		return false;
+	}
+
+	$handleInput = $(upload.uploadInput);
+	$handleInput.each(function() {
+		var $handle = $(this);
+
+		var $uploadButton = $handle.siblings(upload.uploadButton).first();
+		var $imagePreview = $handle.siblings(upload.imagePreview).first();
+		var $emptyImagePreview = $handle.siblings(upload.emptyImagePreview).first();
+
+		var handleName = $handle.attr('name');
+
+		var $uploadPreviewObject = {
+			input_field: '[name=' + handleName + ']',
+			label_default: '',
+			label_selected: '',
+			no_label: false
+		}
+
+		if (!$uploadButton.length) {
+			return false;
+		}
+
+		$uploadButton.attr(upload.uploadButtonSelector, handleName);
+
+		if ($emptyImagePreview.length) {
+			$emptyImagePreview.attr(upload.emptyImagePreviewSelector, handleName);
+		}
+
+		if ($imagePreview.length) {
+			$imagePreview.attr(upload.imagePreviewSelector, handleName);
+
+			$uploadPreviewObject.preview_box = '[data-image-preview=' + handleName + ']';
+			$uploadPreviewObject.label_field = '[data-image-preview=' + handleName + ']';
+
+			if ($imagePreview.attr('src')) {
+				var imageSource = $imagePreview.attr('src');
+				$imagePreview.attr('src', '');
+				$imagePreview.attr('alt', '');
+				$imagePreview.attr('title', '');
+
+				$imagePreview.css({
+					'background-image': 'url(' + imageSource + ')',
+					'background-size': 'cover',
+					'background-position': 'center center',
+				});
+
+				$imagePreview.removeClass('d-none');
+				$emptyImagePreview.addClass('d-none');
+			}
+		}
+
+		$handle.attr('data-upload-loaded', 'true');
+		$handle.css('display', 'none');
+
+		var dispatchEventInput = function(e) {
+			$handle.val('');
+			$handle.trigger('click');
+		}
+
+		var uploadImagePreview = function(e) {
+			if (!$emptyImagePreview.length || !$imagePreview.length) {
+				return false;
+			}
+
+			$imagePreview.attr('src', '');
+			$imagePreview.attr('alt', '');
+			$imagePreview.attr('title', '');
+			$imagePreview.removeClass('d-none');
+			$emptyImagePreview.addClass('d-none');
+		}
+
+		$uploadButton.off('click');
+		$uploadButton.on('click', dispatchEventInput);
+
+		$handle.off('change');
+		$handle.on('change', uploadImagePreview);
+
+		$.uploadPreview($uploadPreviewObject);
+	});
+
+	upload.changeInformationEvent();
+}
+
+upload.changeInformationEvent = function() {
+	$(upload.uploadInput).on('change', function() {
+		let element = $(this);
+		let uploadButton = element.siblings(upload.uploadButton).first();
+
+		uploadButton.html(uploadButton.html().replace('Selecionar imagem', 'Arquivo Selecionado'));
+	})
+}
+
+$(function(){
+	upload.initialize();
+});

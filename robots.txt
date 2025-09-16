@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /cliente/login
+Disallow: /cliente/cadastro
+Disallow: /cliente/recuperarsenha
+Sitemap: https://www.chronic420.com.br/sitemap.xml

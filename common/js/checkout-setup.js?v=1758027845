@@ -1,0 +1,288 @@
+checkoutSetup = {};
+checkoutSetup.ajaxResponses = [];
+
+// Urls
+var urlCheckoutAjax = helper.getBaseUrl() +  '/ajax/checkout/checkoutajax.php';
+
+// Callback's
+checkoutSetup.callback = {};
+
+checkoutSetup.initialize = async function() {
+	window.localStorage.setItem("needUpdate", true);
+	// Carrega dados do checkout
+	checkoutSetup.loadInitialData();
+
+	// Login
+	checkoutcustomer.initialize();
+};
+
+// Consulta dados de login
+checkoutSetup.loadLoginData = function (params = {}) {
+	var email = $(checkoutcustomer.emailInput).val();
+	pickupservices.resetServicesState();
+
+	if ($("#useinvisiblerecaptcha").val() == 'true') {
+		params.validarRecaptcha = {
+			token: null,
+			email: null
+		};
+	}
+
+	params.verificarEmail = {
+		email: email
+	};
+
+	params.loginGuest = {
+		email: email
+	};
+
+	params.verificarTravaPedidoAberto = {
+		email: email
+	};
+
+	params.selecionarEnderecoCobranca = {
+		id: address.getSelectedBillingAddress()
+	};
+
+	var data = {
+		act: 'loginButtonClick',
+		params: JSON.stringify(params)
+	};
+
+	ajax.enqueue(ajax.POST, urlCheckoutAjax, data, 'checkoutSetup.saveAjaxCacheResponse');
+}; 
+
+//Consulta dados da página de checkout pela primeira vez
+checkoutSetup.loadInitialData = function(params = {}) {
+	var email = $(checkoutcustomer.emailInput).val();
+
+	if ($("#useinvisiblerecaptcha").val() == 'true') {
+		params.validarRecaptcha = {
+			token: null,
+			email: null
+		};
+	}
+
+	params.loginGuest = {
+		email: email
+	};
+
+	params.verificarTravaPedidoAberto = {
+		email: email
+	};
+
+	params.listarItens = {
+		updatePrice: true
+	};
+
+	var act = '';
+
+	if (helper.isCartPage()) {
+		act = 'setupCart';
+	} else if (helper.isCheckoutPage()) {
+		act = 'setupCheckout';
+	} else {
+		checkoutSetup.handleSetup();
+		return;
+	}
+
+	var data = {
+		act: act,
+		params: JSON.stringify(params)
+	};
+
+	ajax.enqueue(ajax.POST, urlCheckoutAjax, data, 'checkoutSetup.handleSetup');
+};
+
+checkoutSetup.handleSetup = function(response) {
+	if (response) {
+		checkoutSetup.saveAjaxCacheResponse(response);
+	}
+
+	template.loadTpls();
+	cart.setup();
+	salesman.initialize();
+	checkout.initialize();
+	return;
+};
+
+// Cadastra cliente
+checkoutSetup.registerCustomer = function(params = {}, callback) {
+	if (!callback){
+		return;
+	}
+
+	checkoutSetup.addCallback('registerButtonClick', {name: callback, data: params});
+
+	var data = {};
+	data.cadastrarCliente = params;
+
+	data = {
+		act: 'registerButtonClick',
+		params: JSON.stringify(data)
+	}
+
+	ajax.enqueue(ajax.POST, urlCheckoutAjax, data, 'checkoutSetup.handleRegisterCustomer');
+};
+
+checkoutSetup.registerMailbiz = function (response){
+	if(!response.error &&
+		typeof response.data.data.cadastrarCliente.data.data.url === 'string' ){
+		let url = response.data.data.cadastrarCliente.data.data.url;
+		$.ajax({url: url, async: true})
+	}
+}
+
+checkoutSetup.handleRegisterCustomer = function(response) {
+	checkoutSetup.saveAjaxCacheResponse(response);
+	checkoutSetup.registerMailbiz(response);
+	var callback = checkoutSetup.getCallback('registerButtonClick');
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlAddress, callback.data, callback.name, 'cadastrarCliente');
+}
+
+// Cria um novo endereço
+checkoutSetup.createAddress = function(params = {}, callback) {
+	if (!callback){
+		return;
+	}
+
+	checkoutSetup.addCallback('createAddress', {name: callback, data: params});
+
+	var data = {};
+	data.cadastrarEndereco = params;
+
+	data = {
+		act: 'createAddress',
+		params: JSON.stringify(data)
+	}
+
+	ajax.enqueue(ajax.POST, urlCheckoutAjax, data, 'checkoutSetup.handleCreateAddress');
+};
+
+checkoutSetup.handleCreateAddress = function(response) {
+	checkoutSetup.saveAjaxCacheResponse(response);
+
+	var callback = checkoutSetup.getCallback('createAddress');
+	checkoutSetup.ajaxCheckoutCache(ajax.POST, urlAddress, callback.data, callback.name, 'cadastrarEndereco');
+}
+
+// Carrega dados de seleção de endereço de entrega
+checkoutSetup.loadChangeSelectedDeliveryAddressData = function (addressId) {
+	params = {};
+
+	params.selecionarEnderecoEntrega = {
+		id: addressId
+	};
+
+	params.selecionarEnderecoCobranca = {
+		id: address.getSelectedBillingAddress()
+	};
+
+	var clientCanGroupDelivery = $(address.clientCanGroupDeliverySelector).val() == 's';
+	var groupDeliveryDefault = $(address.groupDeliveryDefaultSelector).val() == 's';
+	var group = clientCanGroupDelivery === groupDeliveryDefault;
+
+	params.listarFretes = {
+		endereco: addressId,
+		group: group
+	};
+
+	var data = {
+		act: 'changeDeliveryAddress',
+		params: JSON.stringify(params)
+	};
+
+	loading.show(deliveryaddressSelector);
+	ajax.enqueue(ajax.POST, urlCheckoutAjax, data, 'checkoutSetup.handleChangeSelectedDeliveryAddress');
+}; 
+
+// Seleciona endereços e monta lista de fretes
+checkoutSetup.handleChangeSelectedDeliveryAddress = function(response) {
+	if (response) {
+		checkoutSetup.saveAjaxCacheResponse(response);
+	}
+	loading.hide();
+
+	address.setSelectedDeliveryAddressCall();
+	address.getDeliveryOptions();
+
+	if (!address.getSelectedDelivery()) {
+		address.hideCompleteAddressButton();
+	}
+	return;
+};
+
+// Salva retorno
+checkoutSetup.saveAjaxCacheResponse = function(response) {
+	if (!response.error) {
+		var data = response.data.data;
+		checkoutSetup.addAjaxCacheResponses(data);
+	}
+}
+
+checkoutSetup.addAjaxCacheResponses = function(responses) {
+	for (var key in responses) {
+		var value = responses[key];
+		if (!value.error) {
+			checkoutSetup.ajaxResponses[key.toLowerCase()] = {
+				response: value
+			};
+		}
+	}
+};
+
+checkoutSetup.getAjaxCacheResponse = function(index, remove = false) {
+	if (!index) {
+		return null;
+	}
+
+	index = index.toLowerCase();
+
+	var response = checkoutSetup.ajaxResponses[index];
+
+	if (!response) {
+		return null;
+	}
+
+	if (remove) {
+		delete checkoutSetup.ajaxResponses[index];
+	}
+
+	return response.response;
+}
+
+checkoutSetup.ajaxCheckoutCache = function(requestType, url, data, callback, actName = null, remove = true, acceptFalse = true) {
+	var act = actName ? actName : data.act;
+	if (checkoutSetup.getAjaxCacheResponse(act)) {
+		response = checkoutSetup.getAjaxCacheResponse(act, remove);
+		if (response.data.data || (!response.data.data && acceptFalse)) {
+			ajaxutils.executeFunctionByName(callback, window, response);
+			return;
+		}
+
+	}
+
+	ajax.enqueue(requestType, url, data, callback);
+};
+
+checkoutSetup.addCallback = function(index, value) {
+	checkoutSetup.callback[index] = value;
+}
+
+checkoutSetup.getCallback = function(index, remove = false) {
+	var callback = checkoutSetup.callback[index];
+
+	if(!callback){
+		return null;
+	}
+
+	if (remove) {
+		delete checkoutSetup.callback[index];
+	}
+
+	return callback;
+}
+
+$(function(){
+	checkoutSetup.initialize();
+});

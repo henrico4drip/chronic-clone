@@ -1,0 +1,225 @@
+var cartCoupon = {};
+
+cartCoupon.section = '[data-cart-coupon-section]';
+cartCoupon.error = '[data-cart-coupon-error]';
+cartCoupon.applyField = '[data-cart-coupon-field]';
+cartCoupon.applyButton = '[data-cart-coupon-apply]';
+cartCoupon.removeButton = '[data-cart-coupon-remove]';
+
+cartCoupon.coupon = {};
+
+cartCoupon.initialize = function() {
+	if (!helper.isCartPage()) {
+		return;
+	}
+
+	$(document).on('templates.loaded', function() {
+		cartCoupon.showCouponSection();
+		cartCoupon.applyCouponInputListener();
+		cartCoupon.applyCouponButtonListener();
+		cartCoupon.removeCouponButtonListener();
+		cartCoupon.checkAutomaticApplication();
+	});
+}
+
+// Coupon section functions
+cartCoupon.showCouponSection = function() {
+	$(cartCoupon.section).html('');
+
+	var parameters = {
+		coupon: orderCoupon.appliedCoupon,
+		cartCouponAlwaysOpen: cartCoupon.cartCouponAlwaysOpen ? 'show' : ''
+	};
+
+	var html = template.getTemplate('compra/carrinhocupom', parameters);
+	$(cartCoupon.section).html(html);
+}
+
+// Apply coupon functions
+cartCoupon.applyCouponInputListener = function() {
+	var event = 'keypress';
+
+	$(document).on(event, cartCoupon.applyField, function(e) {
+		// On pressing "ENTER" key
+		if (e.which == 13) {
+			e.stopPropagation();
+			e.preventDefault();
+
+			return false;
+		}
+	});
+}
+
+cartCoupon.applyCouponButtonListener = function() {
+	var event = 'click';
+
+	$(document).on(event, cartCoupon.applyButton, function(e) {
+		cartCoupon.applySubmit();
+
+		e.stopPropagation();
+		e.preventDefault();
+
+		return false;
+	});
+}
+
+cartCoupon.applySubmit = function() {
+	var coupon = $(cartCoupon.applyField).val();
+
+	if (!coupon) {
+		return;
+	} else if (coupon == orderCoupon.appliedCoupon.reference) {
+		return;
+	}
+
+	cartCoupon.apply(coupon);
+}
+
+cartCoupon.apply = function(coupon) {
+	var data = {
+		act: 'aplicarcupom',
+		cupom: coupon
+	};
+
+	loading.show(cartCoupon.section);
+	ajax.enqueue(ajax.POST, orderCoupon.orderUrl, data, 'cartCoupon.handleAppliedCoupon');
+}
+
+var couponApplicationVerification = [];
+
+cartCoupon.handleAppliedCoupon = function(response) {
+	if (response.error) {
+		var message =  response.message || 'Cupom inv&aacute;lido';
+		$(cartCoupon.error).html(message);
+		loading.hide();
+		return;
+	}
+
+	if (!response.data || !response.data.data) {
+		return;
+	}
+
+	var responseData = response.data.data;
+	var coupon = responseData.cupom;
+	var isModal = responseData.isModal;
+	var showModalGiftProductCouponModal = responseData.showModal;
+	var giftUnitsAdded = responseData.giftUnitsAdded;
+	var modalErrors = responseData.modalErrors;
+	var modalAlerts = responseData.modalAlerts;
+	var message = `O desconto do cupom aplicado ${coupon.refer} vai aparecer apenas quando um frete 
+		válido dele for selecionado`;
+
+	orderCoupon.defineCoupon(coupon);
+
+	cart.triggerDeliveryChange();
+	cart.removeItems();
+	cart.listItems(updateCartPrice = true);
+
+	if (isModal) {
+		helper.closeModal();
+	}
+
+	if (coupon.applicationType == 2 && !couponApplicationVerification.includes(message)) {
+		ajaxutils.showAlertModal(message);
+		couponApplicationVerification.push(message);
+	}
+
+	if (showModalGiftProductCouponModal) {
+		orderCoupon.showAddedGiftUnitsModal(giftUnitsAdded, modalAlerts, modalErrors);
+	}
+
+	cartCoupon.showCouponSection();
+
+	if (clickTracker) {
+		clickTracker.buildGA4Event(8, 'add_coupon');
+	}
+}
+
+// Remove coupon functions
+cartCoupon.removeCouponButtonListener = function() {
+	var event = 'click';
+
+	$(document).on(event, cartCoupon.removeButton, function(e) {
+		cartCoupon.remove();
+
+		e.stopPropagation();
+		e.preventDefault();
+
+		return false;
+	});
+}
+
+cartCoupon.remove = function() {
+	var data = { 
+		act: 'removerCupom'
+	};
+
+	loading.show(cartCoupon.section);
+	ajax.enqueue(ajax.POST, orderCoupon.orderUrl, data, 'cartCoupon.handleRemovedCoupon');
+}
+
+cartCoupon.handleRemovedCoupon = function(response) {
+	loading.hide();
+	if (response.error || !response.data || !response.data.data) {
+		return;
+	}
+
+	orderCoupon.defineCoupon();
+
+	cart.triggerDeliveryChange()
+	cart.removeItems();
+	cart.listItems(updateCartPrice = true);
+
+	cartCoupon.showCouponSection();
+}
+
+// Automatic applied coupon
+couponApplicationVerificationAutomatic = [];
+
+cartCoupon.checkAutomaticApplication = function() {
+	if (orderCoupon.isCouponApplied()) {
+		return;
+	}
+
+	var data = { 
+		act: 'checarAplicacaoAutomaticaCupom'
+	};
+
+	loading.show(cartCoupon.section);
+	ajax.enqueue(ajax.POST, orderCoupon.orderUrl, data, 'cartCoupon.handleAutomaticApplication');
+}
+
+cartCoupon.handleAutomaticApplication = function(response) {
+	loading.hide();
+	if (response.error) {
+		console.error(response);
+		return;
+	}
+
+	data = response.data.data;
+	var apply = 'aplicar' in data ? data.aplicar : false;
+	if (!apply) {
+		return;
+	}
+
+	var coupon = 'cupom' in data ? data.cupom : false;
+	if (!coupon) {
+		return;
+	}
+
+	var data = JSON.stringify({
+		'cupom': coupon,
+		'isModal': true
+	});
+
+	$(document).trigger('checkout.coupon.applied', [coupon]);
+
+	var action = 'aplicarcupom';
+	var callback = 'cartCoupon.handleAppliedCoupon';
+	var message = 'O cupom: ' + coupon.toUpperCase() + ' est&#225; habilitado em seu cadastro, deseja aplicar em seu pedido? ';
+
+	if (!couponApplicationVerificationAutomatic.includes(message)) {
+		ajaxutils.showAskModal(message, orderCoupon.orderUrl, action, data, callback);
+		couponApplicationVerificationAutomatic.push(message);
+	}
+}
